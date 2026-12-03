@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Diagram image thumbnail">
+  <rect width="64" height="64" rx="14" fill="#EDEDF9"/>
+  <rect x="12" y="14" width="40" height="36" rx="6" fill="#FFFFFF" stroke="#B0BEFE" stroke-width="2"/>
+  <circle cx="24" cy="26" r="4" fill="#4D5B94"/>
+  <path d="M16 44L26 33L33 40L40 31L48 44H16Z" fill="#0037B0"/>
+  <path d="M33 40L40 31L48 44H29L33 40Z" fill="#B0BEFE"/>
+</svg>

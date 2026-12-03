@@ -1,0 +1,6 @@
+{
+  "name": "Collaborative Study Hub",
+  "description": "Academic collaboration workspace for private study groups, shared subject resources, task ownership, and progress tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

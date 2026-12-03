@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="PDF document thumbnail">
+  <rect width="64" height="64" rx="14" fill="#FFF1F2"/>
+  <rect x="14" y="10" width="36" height="44" rx="5" fill="#FFFFFF" stroke="#FECDD3" stroke-width="2"/>
+  <path d="M38 10V20C38 21.1046 38.8954 22 40 22H50" stroke="#FECDD3" stroke-width="2"/>
+  <rect x="19" y="28" width="26" height="14" rx="4" fill="#BA0035"/>
+  <path d="M23.5 38V32H25.8C27 32 27.7 32.6 27.7 33.7C27.7 34.8 27 35.4 25.8 35.4H24.7V38H23.5ZM24.7 34.4H25.7C26.3 34.4 26.6 34.1 26.6 33.7C26.6 33.3 26.3 33 25.7 33H24.7V34.4ZM29.1 38V32H31.1C32.9 32 33.9 33.1 33.9 35C33.9 36.9 32.9 38 31.1 38H29.1ZM30.3 37H31.1C32.2 37 32.7 36.3 32.7 35C32.7 33.7 32.2 33 31.1 33H30.3V37ZM35.3 38V32H39.1V33H36.5V34.5H38.7V35.5H36.5V38H35.3Z" fill="#FFFFFF"/>
+  <path d="M20 19H32" stroke="#FDA4AF" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M20 47H38" stroke="#E2E1ED" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" fill="none" role="img" aria-label="Data Structures and Algorithms group cover illustration">
+  <rect width="640" height="360" fill="#F3F2FE"/>
+  <g opacity="0.55">
+    <path d="M0 72H640M0 144H640M0 216H640M0 288H640" stroke="#E0E1F4" stroke-width="1.5"/>
+    <path d="M128 0V360M256 0V360M384 0V360M512 0V360" stroke="#E0E1F4" stroke-width="1.5"/>
+  </g>
+
+  <!-- Binary / AVL Tree Edges -->
+  <line x1="320" y1="78" x2="196" y2="162" stroke="#4D5B94" stroke-width="3.5"/>
+  <line x1="320" y1="78" x2="444" y2="162" stroke="#4D5B94" stroke-width="3.5"/>
+  <line x1="196" y1="162" x2="128" y2="256" stroke="#B0BEFE" stroke-width="3"/>
+  <line x1="196" y1="162" x2="256" y2="256" stroke="#B0BEFE" stroke-width="3"/>
+  <line x1="444" y1="162" x2="384" y2="256" stroke="#B0BEFE" stroke-width="3"/>
+  <line x1="444" y1="162" x2="512" y2="256" stroke="#B0BEFE" stroke-width="3"/>
+
+  <!-- Highlighted traversal path -->
+  <line x1="320" y1="78" x2="196" y2="162" stroke="#0037B0" stroke-width="4.5"/>
+  <line x1="196" y1="162" x2="256" y2="256" stroke="#0037B0" stroke-width="4.5"/>
+
+  <!-- Tree Nodes -->
+  <circle cx="320" cy="78" r="24" fill="#0037B0"/>
+  <circle cx="320" cy="78" r="10" fill="#FAF8FF"/>
+
+  <circle cx="196" cy="162" r="21" fill="#1D4ED8"/>
+  <circle cx="196" cy="162" r="8" fill="#FAF8FF"/>
+
+  <circle cx="444" cy="162" r="21" fill="#4D5B94"/>
+  <circle cx="444" cy="162" r="8" fill="#EDEDF9"/>
+
+  <circle cx="128" cy="256" r="17" fill="#B0BEFE" stroke="#4D5B94" stroke-width="3"/>
+  <circle cx="256" cy="256" r="19" fill="#BA0035"/>
+  <circle cx="256" cy="256" r="7" fill="#FAF8FF"/>
+  <circle cx="384" cy="256" r="17" fill="#B0BEFE" stroke="#4D5B94" stroke-width="3"/>
+  <circle cx="512" cy="256" r="17" fill="#4D5B94"/>
+
+  <!-- Complexity bar motif on right -->
+  <rect x="492" y="54" width="102" height="10" rx="5" fill="#B0BEFE"/>
+  <rect x="518" y="74" width="76" height="10" rx="5" fill="#0037B0"/>
+</svg>

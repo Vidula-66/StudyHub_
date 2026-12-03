@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Study notes fallback thumbnail">
+  <rect width="64" height="64" rx="14" fill="#F3F2FE"/>
+  <rect x="14" y="12" width="36" height="40" rx="6" fill="#FFFFFF" stroke="#C4C5D7" stroke-width="2"/>
+  <path d="M22 23H42" stroke="#0037B0" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M22 31H38" stroke="#4D5B94" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M22 39H34" stroke="#B0BEFE" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

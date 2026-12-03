@@ -1,0 +1,317 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Collaborative Study Hub — Admin Moderation Console</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="c5e1bf8d094b7845===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#166534',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#92400E',
+        'light-primary': '#0037B0',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#1D4ED8',
+        'light-on-primary-container': '#CAD3FF',
+        'light-secondary': '#4D5B94',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#B0BEFE',
+        'light-on-secondary-container': '#3D4C83',
+        'light-tertiary': '#8E0026',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#BA0035',
+        'light-on-tertiary-container': '#FFC7C9',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF8FF',
+        'light-on-background': '#1A1B23',
+        'light-surface': '#FAF8FF',
+        'light-surface-dim': '#D9D9E5',
+        'light-surface-bright': '#FAF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F2FE',
+        'light-surface-container': '#EDEDF9',
+        'light-surface-container-high': '#E8E7F3',
+        'light-surface-container-highest': '#E2E1ED',
+        'light-on-surface': '#1A1B23',
+        'light-surface-variant': '#E0E1F4',
+        'light-on-surface-variant': '#434655',
+        'light-outline': '#747686',
+        'light-outline-variant': '#C4C5D7',
+        'light-inverse-surface': '#2E3039',
+        'light-inverse-on-surface': '#F0F0FB',
+        'light-inverse-primary': '#B7C4FF',
+        'dark-primary': '#B7C4FF',
+        'dark-on-primary': '#002682',
+        'dark-primary-container': '#1D4ED8',
+        'dark-on-primary-container': '#CAD3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#1D2C63',
+        'dark-secondary-container': '#35437B',
+        'dark-on-secondary-container': '#A4B2F1',
+        'dark-tertiary': '#FFB3B6',
+        'dark-on-tertiary': '#68001A',
+        'dark-tertiary-container': '#BA0035',
+        'dark-on-tertiary-container': '#FFC7C9',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#11131B',
+        'dark-on-background': '#E2E1ED',
+        'dark-surface': '#11131B',
+        'dark-surface-dim': '#11131B',
+        'dark-surface-bright': '#373942',
+        'dark-surface-container-lowest': '#0C0E16',
+        'dark-surface-container-low': '#1A1B23',
+        'dark-surface-container': '#1E1F27',
+        'dark-surface-container-high': '#282932',
+        'dark-surface-container-highest': '#33343D',
+        'dark-on-surface': '#E2E1ED',
+        'dark-surface-variant': '#434655',
+        'dark-on-surface-variant': '#C4C5D7',
+        'dark-outline': '#8E90A0',
+        'dark-outline-variant': '#434655',
+        'dark-inverse-surface': '#E2E1ED',
+        'dark-inverse-on-surface': '#2E3039',
+        'dark-inverse-primary': '#2151DA',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body min-h-screen flex flex-col">
+
+  <!-- Separate Restricted Admin Topbar -->
+  <header class="sticky top-0 z-30 w-full border-b border-light-outline-variant/50 dark:border-dark-outline-variant/50 bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+    <div class="max-w-7xl mx-auto px-page-margin h-16 flex items-center justify-between gap-gutter-md">
+      <div class="flex items-center gap-gutter-md">
+        <a href="AdminManagement.html" class="inline-flex items-center gap-gutter-sm">
+          <span class="w-9 h-9 rounded-md bg-light-tertiary dark:bg-dark-tertiary text-light-on-tertiary dark:text-dark-on-tertiary inline-flex items-center justify-center">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">shield_person</span>
+          </span>
+          <span class="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">StudyHub Admin</span>
+        </a>
+        <span class="px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container font-mono text-mono-sm" data-design-text-token="mono-sm">RESTRICTED</span>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm">
+        <a href="../student-dashboard/StudentDashboard.html" class="px-gutter-md py-2 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-primary dark:text-dark-primary font-label text-label-md hover:bg-light-surface-container-high transition-colors" data-design-text-token="label-md">
+          Student App
+        </a>
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" id="theme-toggle" aria-label="Toggle light or dark theme" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low transition-colors">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dark_mode</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 w-full max-w-7xl mx-auto px-page-margin py-gutter-xl flex flex-col gap-gutter-xl">
+
+    <section class="flex flex-col gap-1">
+      <h1 class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-lg">Moderation &amp; pilot health</h1>
+      <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-md">
+        Review reported content, enforce least-privilege access, and inspect audit records.
+      </p>
+    </section>
+
+    <!-- Pilot Usage Reporting Metrics -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+      <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 rounded-lg p-gutter-md shadow-sm">
+        <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Open reports</span>
+        <div id="open-reports-count" class="font-headline text-headline-md text-light-error dark:text-dark-error tabular-nums mt-1" data-design-text-token="headline-md">2</div>
+      </article>
+      <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 rounded-lg p-gutter-md shadow-sm">
+        <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Weekly active groups</span>
+        <div class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums mt-1" data-design-text-token="headline-md">14</div>
+      </article>
+      <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 rounded-lg p-gutter-md shadow-sm">
+        <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Pilot students</span>
+        <div class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums mt-1" data-design-text-token="headline-md">68</div>
+      </article>
+      <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 rounded-lg p-gutter-md shadow-sm">
+        <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="body-sm">Audit events (7d)</span>
+        <div id="audit-count" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums mt-1" data-design-text-token="headline-md">2</div>
+      </article>
+    </section>
+
+    <!-- Moderation Queue -->
+    <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 rounded-lg shadow-sm overflow-hidden">
+      <header class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/40 dark:border-dark-outline-variant/40 flex items-center justify-between">
+        <h2 class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">Reported items queue</h2>
+        <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-design-text-token="mono-sm">AUDIT LOGGED</span>
+      </header>
+
+      <div id="reports-list" class="divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/40">
+        <div class="p-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md" data-report-id="RPT-104">
+          <div class="flex flex-col gap-0.5">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="font-mono text-mono-sm text-light-primary dark:text-dark-primary" data-design-text-token="mono-sm">RPT-104</span>
+              <span class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">Broken external link spam in &#34;ECE202 Signals&#34;</span>
+            </div>
+            <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">Reported by Sneha Kulkarni · 02 Dec 2026</span>
+          </div>
+          <div class="flex items-center gap-gutter-sm shrink-0">
+            <button type="button" data-action="Dismiss" data-target="RPT-104" class="mod-action-btn px-gutter-md py-1.5 rounded-full border border-light-outline-variant text-light-on-surface-variant font-label text-label-md hover:bg-light-surface-container-low" data-design-text-token="label-md">Dismiss</button>
+            <button type="button" data-action="Remove resource" data-target="RPT-104" class="mod-action-btn px-gutter-md py-1.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-md hover:opacity-90" data-design-text-token="label-md">Remove resource</button>
+          </div>
+        </div>
+
+        <div class="p-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md" data-report-id="RPT-103">
+          <div class="flex flex-col gap-0.5">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="font-mono text-mono-sm text-light-primary dark:text-dark-primary" data-design-text-token="mono-sm">RPT-103</span>
+              <span class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">Unauthorized invite sharing reported by group owner</span>
+            </div>
+            <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" data-design-text-token="body-sm">Reported by Aarav Sharma · 01 Dec 2026</span>
+          </div>
+          <div class="flex items-center gap-gutter-sm shrink-0">
+            <button type="button" data-action="Dismiss" data-target="RPT-103" class="mod-action-btn px-gutter-md py-1.5 rounded-full border border-light-outline-variant text-light-on-surface-variant font-label text-label-md hover:bg-light-surface-container-low" data-design-text-token="label-md">Dismiss</button>
+            <button type="button" data-action="Revoke invite" data-target="RPT-103" class="mod-action-btn px-gutter-md py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container" data-design-text-token="label-md">Revoke invite</button>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- Audit Log -->
+    <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 rounded-lg p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+      <h2 class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="title-md">Audit trail</h2>
+      <ul id="audit-list" class="flex flex-col gap-gutter-sm font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+        <li>02 Dec 2026 · Admin (ops@studyhub) · Approved campus pilot group quota · Reason: Pilot onboarding</li>
+        <li>01 Dec 2026 · Admin (ops@studyhub) · Rotated expired invite token · Reason: Owner request</li>
+      </ul>
+    </article>
+
+  </main>
+
+  <!-- Moderation Action Modal (Requires Reason per PRD FR-ADM-02) -->
+  <div id="mod-modal" class="hidden fixed inset-0 z-50 bg-light-on-surface/40 flex items-center justify-center p-gutter-md">
+    <form id="mod-form" class="bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant rounded-lg max-w-md w-full p-gutter-lg shadow-lg flex flex-col gap-gutter-md">
+      <h3 id="mod-modal-title" class="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface" data-design-text-token="headline-sm">Confirm moderation action</h3>
+      <label class="flex flex-col gap-1.5">
+        <span class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface" data-design-text-token="label-md">Audit reason (required)</span>
+        <input id="mod-reason-input" type="text" required placeholder="e.g. Verified broken spam link" class="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3.5 py-2.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface">
+      </label>
+      <div class="flex items-center justify-end gap-gutter-sm">
+        <button type="button" id="cancel-mod-btn" class="px-gutter-md py-2 rounded-full text-light-on-surface-variant font-label text-label-lg" data-design-text-token="label-lg">Cancel</button>
+        <button type="submit" class="px-gutter-lg py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg" data-design-text-token="label-lg">Record &amp; apply</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    (function () {
+      document.getElementById('theme-toggle').addEventListener('click', function () {
+        document.documentElement.classList.toggle('dark');
+      });
+
+      var modal = document.getElementById('mod-modal');
+      var activeTarget = null;
+      var activeAction = null;
+
+      document.querySelectorAll('.mod-action-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeTarget = btn.getAttribute('data-target');
+          activeAction = btn.getAttribute('data-action');
+          document.getElementById('mod-modal-title').textContent = activeAction + ' (' + activeTarget + ')';
+          document.getElementById('mod-reason-input').value = '';
+          modal.classList.remove('hidden');
+        });
+      });
+
+      document.getElementById('cancel-mod-btn').addEventListener('click', function () {
+        modal.classList.add('hidden');
+      });
+
+      document.getElementById('mod-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var reason = document.getElementById('mod-reason-input').value.trim();
+        if (!reason) return;
+        var row = document.querySelector('[data-report-id="' + activeTarget + '"]');
+        if (row) row.remove();
+        var li = document.createElement('li');
+        li.textContent = '02 Dec 2026 · Admin (ops@studyhub) · ' + activeAction + ' on ' + activeTarget + ' · Reason: ' + reason;
+        document.getElementById('audit-list').prepend(li);
+        var openEl = document.getElementById('open-reports-count');
+        openEl.textContent = String(Math.max(0, parseInt(openEl.textContent, 10) - 1));
+        var auditEl = document.getElementById('audit-count');
+        auditEl.textContent = String(parseInt(auditEl.textContent, 10) + 1);
+        modal.classList.add('hidden');
+      });
+    })();
+  </script>
+
+
+</body></html>
