@@ -9,11 +9,12 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  password: string; // Stored for client-side demo auth verification only
+  password?: string; // Optional; backend never returns passwordHash
   academicContext: string;
   role: UserRole;
   status: AccountStatus;
   onboardingCompleted: boolean;
+  theme?: ThemeMode;
   avatarUrl?: string;
 }
 
@@ -78,7 +79,8 @@ export interface ActivityEvent {
 }
 
 export interface ModerationReport {
-  id: string; // e.g., RPT-104
+  id: string;
+  code?: string; // e.g., RPT-104
   reporterId: string;
   reporterName: string;
   groupId?: string;

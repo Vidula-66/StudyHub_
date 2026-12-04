@@ -18,7 +18,15 @@ import { ProfileScreen } from './screens/ProfileScreen';
 import { StudyPlannerScreen } from './screens/StudyPlannerScreen';
 
 const AppRouter: React.FC = () => {
-  const { route, currentUser } = useApp();
+  const { route, currentUser, isHydrating } = useApp();
+
+  if (isHydrating) {
+    return (
+      <div className="min-h-screen bg-light-surface dark:bg-dark-surface text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center font-body text-body-md">
+        Loading StudyHub workspace...
+      </div>
+    );
+  }
 
   // Admin route has its own restricted auth guard inside AdminConsoleScreen
   if (route.name === 'admin') {

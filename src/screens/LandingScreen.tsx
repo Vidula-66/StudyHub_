@@ -43,19 +43,19 @@ export const LandingScreen: React.FC = () => {
   // Campus Guidelines modal
   const [guidelinesOpen, setGuidelinesOpen] = useState(false);
 
-  const handleSignInSubmit = (e: React.FormEvent) => {
+  const handleSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSignInError('');
-    const res = signIn(signInEmail, signInPassword);
+    const res = await signIn(signInEmail, signInPassword);
     if (!res.ok) {
       setSignInError(res.error || 'Unable to sign in.');
     }
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegError('');
-    const res = register(regName, regEmail, regPassword, regContext);
+    const res = await register(regName, regEmail, regPassword, regContext);
     if (!res.ok) {
       setRegError(res.error || 'Unable to create account.');
     }

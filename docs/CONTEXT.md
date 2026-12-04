@@ -44,10 +44,10 @@ Stateless JWT Bearer access tokens signed with `JWT_SECRET`, paired with `bcrypt
 
 ## Current Implementation Status
 - **Frontend:** Complete React + Vite workspace running on local demo state (`localStorage`).
-- **Backend:** Initializing `/docs` context system and building `backend/` modular monolith incrementally.
+- **Backend:** Modular monolith implemented in `backend/src/` (`app.js`, `server.js`, `routes/`, `controllers/`, `services/`, `repositories/`, `models/`, `middlewares/`, `validators/`, `scripts/seed.js`) with unit and HTTP integration tests in `backend/tests/`.
 
 ## Current Development Phase
-Backend architecture setup and incremental module implementation (Phase 1 MVP + Phase 2 Moderation/Planner alignment).
+Backend implementation complete for Phase 1 MVP + Phase 2 Moderation/Planner alignment; ready for MongoDB environment provisioning and optional frontend API integration.
 
 ## Important Constraints
 - MERN stack (`MongoDB`, `Express.js`, `React`, `Node.js`) — manageable academic/campus pilot scope.

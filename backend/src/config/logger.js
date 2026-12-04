@@ -7,7 +7,7 @@ const LEVEL_PRIORITY = {
   error: 40,
 };
 
-const REDACT_KEYS = new Set(['password', 'passwordHash', 'token', 'authorization', 'jwtSecret']);
+const REDACT_KEYS = new Set(['password', 'passwordHash', 'token', 'authorization', 'jwtSecret', 'JWT_SECRET']);
 
 function sanitize(value) {
   if (!value || typeof value !== 'object') return value;

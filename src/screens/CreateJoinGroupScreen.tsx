@@ -26,12 +26,12 @@ export const CreateJoinGroupScreen: React.FC = () => {
     }
   }, [pendingInviteCode, clearPendingInviteCode]);
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isCreating) return;
     setCreateError('');
     setIsCreating(true);
-    const res = createGroup({ name, courseCode, description, isPrivate });
+    const res = await createGroup({ name, courseCode, description, isPrivate });
     if (!res.ok) {
       setCreateError(res.error || 'Could not create group.');
       setIsCreating(false);
@@ -43,13 +43,15 @@ export const CreateJoinGroupScreen: React.FC = () => {
         setIsCreating(false);
         navigate({ name: 'group_workspace', groupId: res.data!.id });
       }, 350);
+    } else {
+      setIsCreating(false);
     }
   };
 
-  const handleJoinSubmit = (e: React.FormEvent) => {
+  const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setJoinError('');
-    const res = joinByInviteCode(joinCode);
+    const res = await joinByInviteCode(joinCode);
     if (!res.ok) {
       setJoinError(res.error || 'Invalid invite code.');
       return;

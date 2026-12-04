@@ -1,10 +1,18 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { INITIAL_STATE } from '../data/seed';
+import {
+  api,
+  ApiError,
+  GamificationSummaryResponse,
+  getAuthToken,
+  GroupMemberItem,
+  setAuthToken,
+} from '../api/client';
 import {
   ActivityEvent,
   AppRoute,
   AppState,
   AuditEvent,
+  Membership,
   ModerationReport,
   PointEvent,
   ResourceItem,
@@ -12,23 +20,25 @@ import {
   StudyGroup,
   StudyTarget,
   TaskItem,
-  TaskStatus,
   ThemeMode,
   User,
 } from '../types';
-import { getLocalIsoDate } from '../utils/format';
 import {
-  buildPointEventsFromCompletions,
   computeStudyStreak,
   evaluateStudyBadges,
   getUserTotalPoints,
-  POINTS_PER_GROUP_TASK,
-  POINTS_PER_STUDY_TARGET,
   StudyBadge,
   StudyStreakSummary,
 } from '../utils/gamification';
 
-const STORAGE_KEY = 'studyhub_state_v1';
+const THEME_STORAGE_KEY = 'studyhub_theme_v1';
+
+const DEMO_PASSWORDS: Record<string, string> = {
+  'aarav.sharma@campus.edu.in': 'password123',
+  'priya.nair@campus.edu.in': 'password123',
+  'rohan.verma@campus.edu.in': 'password123',
+  'ops@studyhub.edu.in': 'adminpassword',
+};
 
 interface ToastMessage {
   id: string;
@@ -42,11 +52,20 @@ interface ActionResult<T = undefined> {
   data?: T;
 }
 
+interface AdminMetrics {
+  openReportsCount: number;
+  wasgCount: number;
+  studentCount: number;
+  auditEventsCount: number;
+}
+
 interface AppContextValue {
   state: AppState;
   currentUser: User | null;
   route: AppRoute;
   isOnline: boolean;
+  isHydrating: boolean;
+  adminMetrics: AdminMetrics | null;
   toasts: ToastMessage[];
   pendingInviteCode: string;
   clearPendingInviteCode: () => void;
@@ -57,40 +76,40 @@ interface AppContextValue {
   setTheme: (theme: ThemeMode) => void;
 
   // Auth
-  signIn: (email: string, password: string) => ActionResult<User>;
-  register: (name: string, email: string, password: string, academicContext?: string) => ActionResult<User>;
-  signOut: () => void;
-  switchDemoAccount: (email: string) => ActionResult<User>;
-  completeOnboarding: () => void;
-  updateProfile: (name: string, academicContext: string) => ActionResult;
-  requestAccountDeletion: () => ActionResult;
+  signIn: (email: string, password: string) => Promise<ActionResult<User>>;
+  register: (name: string, email: string, password: string, academicContext?: string) => Promise<ActionResult<User>>;
+  signOut: () => Promise<void>;
+  switchDemoAccount: (email: string) => Promise<ActionResult<User>>;
+  completeOnboarding: () => Promise<void>;
+  updateProfile: (name: string, academicContext: string) => Promise<ActionResult>;
+  requestAccountDeletion: () => Promise<ActionResult>;
 
   // Groups & Memberships
   getUserGroups: (userId?: string) => StudyGroup[];
-  getGroupMembers: (groupId: string) => Array<{ user: User; role: 'owner' | 'member'; joinedAt: string }>;
+  getGroupMembers: (groupId: string) => GroupMemberItem[];
   isGroupMember: (groupId: string, userId?: string) => boolean;
   isGroupOwner: (groupId: string, userId?: string) => boolean;
-  createGroup: (input: { name: string; courseCode: string; description: string; isPrivate: boolean }) => ActionResult<StudyGroup>;
-  joinByInviteCode: (code: string) => ActionResult<StudyGroup>;
-  rotateInviteCode: (groupId: string) => ActionResult<string>;
-  transferOwnership: (groupId: string, newOwnerId: string) => ActionResult;
-  removeMember: (groupId: string, memberUserId: string) => ActionResult;
-  leaveGroup: (groupId: string) => ActionResult;
+  createGroup: (input: { name: string; courseCode: string; description: string; isPrivate: boolean }) => Promise<ActionResult<StudyGroup>>;
+  joinByInviteCode: (code: string) => Promise<ActionResult<StudyGroup>>;
+  rotateInviteCode: (groupId: string) => Promise<ActionResult<string>>;
+  transferOwnership: (groupId: string, newOwnerId: string) => Promise<ActionResult>;
+  removeMember: (groupId: string, memberUserId: string) => Promise<ActionResult>;
+  leaveGroup: (groupId: string) => Promise<ActionResult>;
 
   // Tasks
-  createTask: (groupId: string, input: { title: string; description?: string; assigneeId: string | null; dueDate: string }) => ActionResult<TaskItem>;
-  updateTask: (taskId: string, patch: Partial<Pick<TaskItem, 'title' | 'description' | 'assigneeId' | 'dueDate' | 'status'>>) => ActionResult;
-  toggleTaskStatus: (taskId: string) => ActionResult;
-  deleteTask: (taskId: string) => ActionResult;
+  createTask: (groupId: string, input: { title: string; description?: string; assigneeId: string | null; dueDate: string }) => Promise<ActionResult<TaskItem>>;
+  updateTask: (taskId: string, patch: Partial<Pick<TaskItem, 'title' | 'description' | 'assigneeId' | 'dueDate' | 'status'>>) => Promise<ActionResult>;
+  toggleTaskStatus: (taskId: string) => Promise<ActionResult>;
+  deleteTask: (taskId: string) => Promise<ActionResult>;
 
   // Study Planner Targets
-  createStudyTarget: (input: { subject: string; title: string; plannedMinutes: number; targetDate: string }) => ActionResult<StudyTarget>;
+  createStudyTarget: (input: { subject: string; title: string; plannedMinutes: number; targetDate: string }) => Promise<ActionResult<StudyTarget>>;
   updateStudyTarget: (
     targetId: string,
     patch: Partial<Pick<StudyTarget, 'subject' | 'title' | 'plannedMinutes' | 'targetDate' | 'completed'>>
-  ) => ActionResult;
-  toggleStudyTarget: (targetId: string) => ActionResult;
-  deleteStudyTarget: (targetId: string) => ActionResult;
+  ) => Promise<ActionResult>;
+  toggleStudyTarget: (targetId: string) => Promise<ActionResult>;
+  deleteStudyTarget: (targetId: string) => Promise<ActionResult>;
 
   // Streaks, Points & Badges
   getUserGamification: (userId?: string) => {
@@ -102,31 +121,99 @@ interface AppContextValue {
   };
 
   // Resources
-  addResource: (groupId: string, input: { title: string; type: ResourceType; urlOrRef: string; fileSizeLabel: string }) => ActionResult<ResourceItem>;
-  updateResource: (resourceId: string, patch: { title: string; urlOrRef: string }) => ActionResult;
-  deleteResource: (resourceId: string) => ActionResult;
+  addResource: (
+    groupId: string,
+    input: { title: string; type: ResourceType; urlOrRef: string; fileSizeLabel: string; file?: File | null }
+  ) => Promise<ActionResult<ResourceItem>>;
+  updateResource: (resourceId: string, patch: { title: string; urlOrRef: string }) => Promise<ActionResult>;
+  deleteResource: (resourceId: string) => Promise<ActionResult>;
+  downloadResource: (resource: ResourceItem) => Promise<void>;
 
   // Moderation & Admin
-  submitReport: (input: { groupId?: string; resourceId?: string; title: string; category: ModerationReport['category'] }) => ActionResult<ModerationReport>;
-  applyModerationAction: (reportId: string, action: string, reason: string) => ActionResult;
+  submitReport: (input: { groupId?: string; resourceId?: string; title: string; category: ModerationReport['category'] }) => Promise<ActionResult<ModerationReport>>;
+  applyModerationAction: (reportId: string, action: string, reason: string) => Promise<ActionResult>;
   resetDemoData: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-function formatTodayDate(): string {
-  return new Date().toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+function loadSavedTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return saved === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
 }
 
-function formatNowTime(): string {
-  const now = new Date();
-  const datePart = formatTodayDate();
-  const timePart = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+function createEmptyState(theme: ThemeMode = loadSavedTheme()): AppState {
+  return {
+    users: [],
+    currentUserId: null,
+    groups: [],
+    memberships: [],
+    tasks: [],
+    studyTargets: [],
+    pointEvents: [],
+    resources: [],
+    activities: [],
+    reports: [],
+    auditEvents: [],
+    theme,
+  };
+}
+
+function formatDisplayDate(value?: string): string {
+  if (!value) {
+    return new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function formatDisplayDateTime(value?: string): string {
+  const parsed = value ? new Date(value) : new Date();
+  if (Number.isNaN(parsed.getTime())) return value || '';
+  const datePart = parsed.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const timePart = parsed.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
   return `${datePart} · ${timePart}`;
+}
+
+function normalizeGroup(g: StudyGroup): StudyGroup {
+  return { ...g, createdAt: formatDisplayDate(g.createdAt) };
+}
+
+function normalizeTask(t: TaskItem): TaskItem {
+  return { ...t, updatedAt: formatDisplayDate(t.updatedAt) };
+}
+
+function normalizeResource(r: ResourceItem): ResourceItem {
+  return { ...r, createdAt: formatDisplayDate(r.createdAt) };
+}
+
+function normalizeActivity(a: ActivityEvent & { createdAt?: string }): ActivityEvent {
+  return {
+    ...a,
+    timestamp: a.timestamp || formatDisplayDateTime(a.createdAt),
+  };
+}
+
+function normalizeReport(r: ModerationReport): ModerationReport {
+  return { ...r, createdAt: formatDisplayDate(r.createdAt) };
+}
+
+function normalizeAudit(a: AuditEvent & { createdAt?: string }): AuditEvent {
+  return {
+    ...a,
+    timestamp: a.timestamp || formatDisplayDate(a.createdAt),
+  };
+}
+
+function toErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) return err.message;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
 }
 
 function parseRouteFromLocation(): AppRoute {
@@ -177,62 +264,11 @@ function routeToPath(route: AppRoute): string {
   }
 }
 
-function loadPersistedState(): AppState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_STATE;
-    const parsed = JSON.parse(raw) as Partial<AppState>;
-    if (!parsed || !Array.isArray(parsed.users) || !Array.isArray(parsed.groups)) {
-      return INITIAL_STATE;
-    }
-    const studyTargets = Array.isArray(parsed.studyTargets) ? parsed.studyTargets : INITIAL_STATE.studyTargets;
-    const tasks = Array.isArray(parsed.tasks) ? parsed.tasks : INITIAL_STATE.tasks;
-    const pointEvents = Array.isArray(parsed.pointEvents)
-      ? parsed.pointEvents
-      : buildPointEventsFromCompletions(studyTargets, tasks);
-
-    return {
-      ...INITIAL_STATE,
-      ...parsed,
-      tasks,
-      studyTargets,
-      pointEvents,
-    };
-  } catch {
-    return INITIAL_STATE;
-  }
-}
-
-function syncPointEvents(
-  events: PointEvent[],
-  params: {
-    award: boolean;
-    userId: string;
-    sourceId: string;
-    kind: PointEvent['kind'];
-    title: string;
-    points: number;
-    earnedAt: string;
-    isoDate: string;
-  }
-): PointEvent[] {
-  const withoutSource = events.filter((ev) => ev.sourceId !== params.sourceId);
-  if (!params.award) return withoutSource;
-  const newEvent: PointEvent = {
-    id: `pts-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    userId: params.userId,
-    sourceId: params.sourceId,
-    kind: params.kind,
-    title: params.title,
-    points: params.points,
-    earnedAt: params.earnedAt,
-    isoDate: params.isoDate,
-  };
-  return [newEvent, ...withoutSource];
-}
-
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<AppState>(loadPersistedState);
+  const [state, setState] = useState<AppState>(() => createEmptyState());
+  const [gamificationSummary, setGamificationSummary] = useState<GamificationSummaryResponse | null>(null);
+  const [adminMetrics, setAdminMetrics] = useState<AdminMetrics | null>(null);
+  const [isHydrating, setIsHydrating] = useState<boolean>(() => Boolean(getAuthToken()));
   const [route, setRoute] = useState<AppRoute>(() => parseRouteFromLocation());
   const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -241,17 +277,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return params.get('invite')?.trim() || '';
   });
 
-  // Persist state to localStorage
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(THEME_STORAGE_KEY, state.theme);
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage failures
     }
-  }, [state]);
-
-  // Sync dark mode class on <html>
-  useEffect(() => {
     const root = document.documentElement;
     if (state.theme === 'dark') {
       root.classList.add('dark');
@@ -260,7 +291,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [state.theme]);
 
-  // Browser history listener
   useEffect(() => {
     const onPop = () => {
       setRoute(parseRouteFromLocation());
@@ -269,7 +299,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Network online/offline listeners (PRD Section 12.2 offline states)
   useEffect(() => {
     const goOnline = () => setIsOnline(true);
     const goOffline = () => setIsOnline(false);
@@ -281,12 +310,111 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
+  const hydrateWorkspace = useCallback(async (me: User) => {
+    const [{ groups }, { targets }, summary, adminData] = await Promise.all([
+      api.groups.list(),
+      api.planner.listTargets(),
+      api.gamification.getSummary(),
+      me.role === 'admin' ? api.moderation.getAdminOverview() : Promise.resolve(null),
+    ]);
+
+    const perGroup = await Promise.all(
+      groups.map(async (g) => {
+        const [details, taskRes, resRes, actRes] = await Promise.all([
+          api.groups.getDetails(g.id),
+          api.tasks.listByGroup(g.id),
+          api.resources.listByGroup(g.id),
+          api.groups.listActivities(g.id),
+        ]);
+        return {
+          group: normalizeGroup(details.group),
+          members: details.members,
+          tasks: taskRes.tasks.map(normalizeTask),
+          resources: resRes.resources.map(normalizeResource),
+          activities: actRes.activities.map(normalizeActivity),
+        };
+      })
+    );
+
+    const userMap = new Map<string, User>([[me.id, me]]);
+    const memberships: Membership[] = [];
+    const hydratedGroups: StudyGroup[] = [];
+    const hydratedTasks: TaskItem[] = [];
+    const hydratedResources: ResourceItem[] = [];
+    const hydratedActivities: ActivityEvent[] = [];
+
+    for (const entry of perGroup) {
+      hydratedGroups.push(entry.group);
+      hydratedTasks.push(...entry.tasks);
+      hydratedResources.push(...entry.resources);
+      hydratedActivities.push(...entry.activities);
+      for (const m of entry.members) {
+        userMap.set(m.user.id, m.user);
+        memberships.push({
+          id: `${entry.group.id}:${m.user.id}`,
+          groupId: entry.group.id,
+          userId: m.user.id,
+          role: m.role,
+          joinedAt: formatDisplayDate(m.joinedAt),
+        });
+      }
+    }
+
+    setGamificationSummary(summary);
+    setAdminMetrics(adminData ? adminData.metrics : null);
+    setState((prev) => ({
+      ...prev,
+      users: Array.from(userMap.values()),
+      currentUserId: me.id,
+      groups: hydratedGroups,
+      memberships,
+      tasks: hydratedTasks,
+      studyTargets: targets,
+      pointEvents: summary.recentPoints,
+      resources: hydratedResources,
+      activities: hydratedActivities,
+      reports: adminData ? adminData.reports.map(normalizeReport) : [],
+      auditEvents: adminData ? adminData.auditEvents.map(normalizeAudit) : [],
+      theme: me.theme || prev.theme,
+    }));
+  }, []);
+
+  // Restore active session on page reload
+  useEffect(() => {
+    let active = true;
+    const token = getAuthToken();
+    if (!token) {
+      setIsHydrating(false);
+      return;
+    }
+
+    (async () => {
+      try {
+        const { user } = await api.auth.me();
+        if (!active) return;
+        await hydrateWorkspace(user);
+      } catch {
+        setAuthToken(null);
+        if (active) {
+          setGamificationSummary(null);
+          setAdminMetrics(null);
+          setState((prev) => createEmptyState(prev.theme));
+        }
+      } finally {
+        if (active) setIsHydrating(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [hydrateWorkspace]);
+
   const currentUser = useMemo(
     () => state.users.find((u) => u.id === state.currentUserId) ?? null,
     [state.users, state.currentUserId]
   );
 
-  // Handle ?invite=CODE query param if user visits with an invite link
   useEffect(() => {
     if (pendingInviteCode && currentUser) {
       window.history.replaceState({}, '', '/groups/new');
@@ -319,162 +447,162 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const setTheme = useCallback((theme: ThemeMode) => {
-    setState((prev) => ({ ...prev, theme }));
+  const refreshGamification = useCallback(async () => {
+    try {
+      const summary = await api.gamification.getSummary();
+      setGamificationSummary(summary);
+      setState((prev) => ({ ...prev, pointEvents: summary.recentPoints }));
+    } catch {
+      // Non-blocking refresh
+    }
   }, []);
 
+  const setTheme = useCallback(
+    (theme: ThemeMode) => {
+      setState((prev) => ({ ...prev, theme }));
+      if (getAuthToken()) {
+        api.users.updateMe({ theme }).catch(() => { });
+      }
+    },
+    []
+  );
+
   const toggleTheme = useCallback(() => {
-    setState((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }));
+    setState((prev) => {
+      const nextTheme: ThemeMode = prev.theme === 'dark' ? 'light' : 'dark';
+      if (getAuthToken()) {
+        api.users.updateMe({ theme: nextTheme }).catch(() => { });
+      }
+      return { ...prev, theme: nextTheme };
+    });
   }, []);
 
   // Auth Actions
   const signIn = useCallback(
-    (email: string, password: string): ActionResult<User> => {
-      const normalized = email.trim().toLowerCase();
-      if (!normalized || !normalized.includes('@')) {
-        return { ok: false, error: 'Enter a valid campus email address.' };
+    async (email: string, password: string): Promise<ActionResult<User>> => {
+      try {
+        const normalized = email.trim().toLowerCase();
+        const effectivePassword =
+          password === '••••••••••••' && normalized === 'aarav.sharma@campus.edu.in'
+            ? 'password123'
+            : password;
+
+        const { token, user } = await api.auth.login({
+          email: normalized,
+          password: effectivePassword,
+        });
+        setAuthToken(token);
+        await hydrateWorkspace(user);
+        navigate(user.role === 'admin' ? { name: 'admin' } : { name: 'dashboard' });
+        pushToast(`Signed in as ${user.name}`);
+        return { ok: true, data: user };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Invalid campus email or password.') };
       }
-      if (!password || password.length < 6) {
-        return { ok: false, error: 'Invalid campus email or password.' };
-      }
-      const user = state.users.find((u) => u.email.toLowerCase() === normalized);
-      // Accept demo password or user's stored password (also accept the Stitch prefilled dots if matching Aarav demo flow)
-      const isValidDemoPass = password === '••••••••••••' && normalized === 'aarav.sharma@campus.edu.in';
-      if (!user || (!isValidDemoPass && user.password !== password)) {
-        return { ok: false, error: 'Invalid campus email or password.' };
-      }
-      if (user.status === 'suspended') {
-        return { ok: false, error: 'This account is currently suspended. Contact Pilot Operations.' };
-      }
-      if (user.status === 'pending_deletion') {
-        return { ok: false, error: 'Account deletion has been requested for this profile.' };
-      }
-      setState((prev) => ({ ...prev, currentUserId: user.id }));
-      navigate(user.role === 'admin' ? { name: 'admin' } : { name: 'dashboard' });
-      pushToast(`Signed in as ${user.name}`);
-      return { ok: true, data: user };
     },
-    [state.users, navigate, pushToast]
+    [hydrateWorkspace, navigate, pushToast]
   );
 
   const register = useCallback(
-    (name: string, email: string, password: string, academicContext?: string): ActionResult<User> => {
-      const trimmedName = name.trim();
-      const normalizedEmail = email.trim().toLowerCase();
-      if (trimmedName.length < 2) {
-        return { ok: false, error: 'Please enter your full name.' };
+    async (name: string, email: string, password: string, academicContext?: string): Promise<ActionResult<User>> => {
+      try {
+        const { token, user } = await api.auth.register({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          password,
+          academicContext: academicContext?.trim() || undefined,
+        });
+        setAuthToken(token);
+        await hydrateWorkspace(user);
+        navigate({ name: 'dashboard' });
+        pushToast('Student account created');
+        return { ok: true, data: user };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Unable to create account.') };
       }
-      if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-        return { ok: false, error: 'Enter a valid campus email address.' };
-      }
-      if (password.length < 8) {
-        return { ok: false, error: 'Password must be at least 8 characters.' };
-      }
-      const duplicate = state.users.some((u) => u.email.toLowerCase() === normalizedEmail);
-      if (duplicate) {
-        return { ok: false, error: 'An account with this campus email already exists.' };
-      }
-      const newUser: User = {
-        id: `usr-${Date.now()}`,
-        name: trimmedName,
-        email: normalizedEmail,
-        password,
-        academicContext: academicContext?.trim() || 'Undergraduate Student · Campus Pilot',
-        role: 'student',
-        status: 'active',
-        onboardingCompleted: false,
-      };
-      setState((prev) => ({
-        ...prev,
-        users: [...prev.users, newUser],
-        currentUserId: newUser.id,
-      }));
-      navigate({ name: 'dashboard' });
-      pushToast('Student account created');
-      return { ok: true, data: newUser };
     },
-    [state.users, navigate, pushToast]
+    [hydrateWorkspace, navigate, pushToast]
   );
 
-  const signOut = useCallback(() => {
-    setState((prev) => ({ ...prev, currentUserId: null }));
-    navigate({ name: 'landing' });
-    pushToast('Signed out cleanly', 'info');
+  const signOut = useCallback(async () => {
+    try {
+      if (getAuthToken()) {
+        await api.auth.logout();
+      }
+    } catch {
+      // Stateless logout continues locally
+    } finally {
+      setAuthToken(null);
+      setGamificationSummary(null);
+      setAdminMetrics(null);
+      setState((prev) => createEmptyState(prev.theme));
+      navigate({ name: 'landing' });
+      pushToast('Signed out cleanly', 'info');
+    }
   }, [navigate, pushToast]);
 
   const switchDemoAccount = useCallback(
-    (email: string): ActionResult<User> => {
-      const user = state.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
-      if (!user) return { ok: false, error: 'Demo account not found.' };
-      if (user.status === 'suspended') {
-        return { ok: false, error: 'This account is suspended.' };
+    async (email: string): Promise<ActionResult<User>> => {
+      const normalized = email.trim().toLowerCase();
+      const demoPassword = DEMO_PASSWORDS[normalized];
+      if (!demoPassword) {
+        return { ok: false, error: 'Demo account credentials not configured.' };
       }
-      setState((prev) => ({ ...prev, currentUserId: user.id }));
-      navigate(user.role === 'admin' ? { name: 'admin' } : { name: 'dashboard' });
-      pushToast(`Signed in as ${user.name}`);
-      return { ok: true, data: user };
+      return signIn(normalized, demoPassword);
     },
-    [state.users, navigate, pushToast]
+    [signIn]
   );
 
-  const completeOnboarding = useCallback(() => {
+  const completeOnboarding = useCallback(async () => {
     if (!currentUser) return;
     setState((prev) => ({
       ...prev,
       users: prev.users.map((u) => (u.id === currentUser.id ? { ...u, onboardingCompleted: true } : u)),
     }));
+    try {
+      await api.users.updateMe({ onboardingCompleted: true });
+    } catch {
+      // Keep UI responsive
+    }
   }, [currentUser]);
 
   const updateProfile = useCallback(
-    (name: string, academicContext: string): ActionResult => {
+    async (name: string, academicContext: string): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Session expired. Please sign in again.' };
-      const trimmed = name.trim();
-      if (trimmed.length < 2) {
-        return { ok: false, error: 'Full name must be at least 2 characters.' };
+      try {
+        const { user } = await api.users.updateMe({
+          name: name.trim(),
+          academicContext: academicContext.trim() || currentUser.academicContext,
+          onboardingCompleted: true,
+        });
+        setState((prev) => ({
+          ...prev,
+          users: prev.users.map((u) => (u.id === currentUser.id ? user : u)),
+        }));
+        pushToast('Profile details saved');
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not save profile.') };
       }
-      setState((prev) => ({
-        ...prev,
-        users: prev.users.map((u) =>
-          u.id === currentUser.id
-            ? {
-                ...u,
-                name: trimmed,
-                academicContext: academicContext.trim() || u.academicContext,
-                onboardingCompleted: true,
-              }
-            : u
-        ),
-      }));
-      pushToast('Profile details saved');
-      return { ok: true };
     },
     [currentUser, pushToast]
   );
 
-  const requestAccountDeletion = useCallback((): ActionResult => {
+  const requestAccountDeletion = useCallback(async (): Promise<ActionResult> => {
     if (!currentUser) return { ok: false, error: 'Session expired.' };
-    // Safeguard: check if user owns any group with other members
-    const ownedGroupsWithPeers = state.groups.filter((g) => {
-      if (g.ownerId !== currentUser.id || g.status !== 'active') return false;
-      const memberCount = state.memberships.filter((m) => m.groupId === g.id).length;
-      return memberCount > 1;
-    });
-    if (ownedGroupsWithPeers.length > 0) {
-      return {
-        ok: false,
-        error: `Transfer ownership of "${ownedGroupsWithPeers[0].name}" before requesting account deletion.`,
-      };
+    try {
+      await api.users.requestDeletion();
+      setAuthToken(null);
+      setGamificationSummary(null);
+      setAdminMetrics(null);
+      setState((prev) => createEmptyState(prev.theme));
+      navigate({ name: 'landing' });
+      pushToast('Account deletion request recorded', 'info');
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: toErrorMessage(err, 'Unable to process deletion request.') };
     }
-    setState((prev) => ({
-      ...prev,
-      users: prev.users.map((u) => (u.id === currentUser.id ? { ...u, status: 'pending_deletion' } : u)),
-      memberships: prev.memberships.filter((m) => m.userId !== currentUser.id),
-      currentUserId: null,
-    }));
-    navigate({ name: 'landing' });
-    pushToast('Account deletion request recorded', 'info');
-    return { ok: true };
-  }, [currentUser, state.groups, state.memberships, navigate, pushToast]);
+  }, [currentUser, navigate, pushToast]);
 
   // Group Helpers & Actions
   const getUserGroups = useCallback(
@@ -488,14 +616,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const getGroupMembers = useCallback(
-    (groupId: string) => {
+    (groupId: string): GroupMemberItem[] => {
       return state.memberships
         .filter((m) => m.groupId === groupId)
         .map((m) => {
           const user = state.users.find((u) => u.id === m.userId);
           return user ? { user, role: m.role, joinedAt: m.joinedAt } : null;
         })
-        .filter((item): item is { user: User; role: 'owner' | 'member'; joinedAt: string } => item !== null)
+        .filter((item): item is GroupMemberItem => item !== null)
         .sort((a, b) => (a.role === b.role ? a.user.name.localeCompare(b.user.name) : a.role === 'owner' ? -1 : 1));
     },
     [state.memberships, state.users]
@@ -522,578 +650,282 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const createGroup = useCallback(
-    (input: { name: string; courseCode: string; description: string; isPrivate: boolean }): ActionResult<StudyGroup> => {
+    async (input: { name: string; courseCode: string; description: string; isPrivate: boolean }): Promise<ActionResult<StudyGroup>> => {
       if (!currentUser) return { ok: false, error: 'You must sign in to create a group.' };
-      const name = input.name.trim();
-      if (name.length < 3) return { ok: false, error: 'Group name must be at least 3 characters.' };
-      const courseCode = (input.courseCode.trim() || 'STUDY').toUpperCase();
-      const prefix = courseCode.replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'GRP';
-      const suffix = Math.random().toString(36).substring(2, 6).toUpperCase();
-      const newGroup: StudyGroup = {
-        id: `grp-${Date.now()}`,
-        courseCode,
-        name,
-        description: input.description.trim() || 'Shared workspace for course notes, tasks, and exam coordination.',
-        isPrivate: input.isPrivate,
-        inviteCode: `${prefix}-${suffix}`,
-        inviteRevoked: false,
-        ownerId: currentUser.id,
-        createdAt: formatTodayDate(),
-        status: 'active',
-      };
-      const newMembership = {
-        id: `mem-${Date.now()}`,
-        groupId: newGroup.id,
-        userId: currentUser.id,
-        role: 'owner' as const,
-        joinedAt: formatTodayDate(),
-      };
-      const newAct: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        groupId: newGroup.id,
-        actorId: currentUser.id,
-        actorName: currentUser.name,
-        actionType: 'member_joined',
-        summary: 'created study group',
-        targetName: newGroup.name,
-        timestamp: formatNowTime(),
-      };
-      setState((prev) => ({
-        ...prev,
-        groups: [newGroup, ...prev.groups],
-        memberships: [...prev.memberships, newMembership],
-        activities: [newAct, ...prev.activities],
-      }));
-      pushToast(`Created "${newGroup.name}"`);
-      return { ok: true, data: newGroup };
+      try {
+        const { group } = await api.groups.create(input);
+        await hydrateWorkspace(currentUser);
+        const normalized = normalizeGroup(group);
+        pushToast(`Created "${normalized.name}"`);
+        return { ok: true, data: normalized };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not create group.') };
+      }
     },
-    [currentUser, pushToast]
+    [currentUser, hydrateWorkspace, pushToast]
   );
 
   const joinByInviteCode = useCallback(
-    (code: string): ActionResult<StudyGroup> => {
+    async (code: string): Promise<ActionResult<StudyGroup>> => {
       if (!currentUser) return { ok: false, error: 'Please sign in first.' };
-      const cleaned = code.trim().toUpperCase();
-      if (cleaned.length < 4) {
-        return { ok: false, error: 'Enter a valid invite code (at least 4 characters).' };
+      try {
+        const { group, alreadyMember } = await api.groups.join(code);
+        await hydrateWorkspace(currentUser);
+        const normalized = normalizeGroup(group);
+        pushToast(alreadyMember ? `Already a member of ${normalized.name}` : `Joined ${normalized.name}`);
+        return { ok: true, data: normalized };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Invalid invite code.') };
       }
-      const group = state.groups.find((g) => g.inviteCode.toUpperCase() === cleaned && g.status === 'active');
-      if (!group) {
-        return { ok: false, error: 'Invite code not found or expired. Request a fresh invite from the group owner.' };
-      }
-      if (group.inviteRevoked) {
-        return { ok: false, error: 'This invite code has been revoked. Ask the group owner to generate a new invite.' };
-      }
-      const alreadyMember = state.memberships.some((m) => m.groupId === group.id && m.userId === currentUser.id);
-      if (alreadyMember) {
-        return { ok: true, data: group };
-      }
-      const newMembership = {
-        id: `mem-${Date.now()}`,
-        groupId: group.id,
-        userId: currentUser.id,
-        role: 'member' as const,
-        joinedAt: formatTodayDate(),
-      };
-      const newAct: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        groupId: group.id,
-        actorId: currentUser.id,
-        actorName: currentUser.name,
-        actionType: 'member_joined',
-        summary: 'joined via invite code',
-        targetName: group.name,
-        timestamp: formatNowTime(),
-      };
-      setState((prev) => ({
-        ...prev,
-        memberships: [...prev.memberships, newMembership],
-        activities: [newAct, ...prev.activities],
-      }));
-      pushToast(`Joined ${group.name}`);
-      return { ok: true, data: group };
     },
-    [currentUser, state.groups, state.memberships, pushToast]
+    [currentUser, hydrateWorkspace, pushToast]
   );
 
   const rotateInviteCode = useCallback(
-    (groupId: string): ActionResult<string> => {
-      if (!currentUser || !isGroupOwner(groupId)) {
-        return { ok: false, error: 'Only the group owner can rotate the invite code.' };
+    async (groupId: string): Promise<ActionResult<string>> => {
+      if (!currentUser) return { ok: false, error: 'Session expired.' };
+      try {
+        const { inviteCode } = await api.groups.rotateInvite(groupId);
+        await hydrateWorkspace(currentUser);
+        pushToast(`Invite code rotated to ${inviteCode}`);
+        return { ok: true, data: inviteCode };
+      } catch (err) {
+        const msg = toErrorMessage(err, 'Could not rotate invite code.');
+        pushToast(msg, 'error');
+        return { ok: false, error: msg };
       }
-      const group = state.groups.find((g) => g.id === groupId);
-      if (!group) return { ok: false, error: 'Group not found.' };
-      const prefix = group.courseCode.replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'GRP';
-      const nextCode = `${prefix}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-      const newAct: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        groupId,
-        actorId: currentUser.id,
-        actorName: currentUser.name,
-        actionType: 'invite_rotated',
-        summary: 'rotated the group invite code',
-        targetName: nextCode,
-        timestamp: formatNowTime(),
-      };
-      setState((prev) => ({
-        ...prev,
-        groups: prev.groups.map((g) => (g.id === groupId ? { ...g, inviteCode: nextCode, inviteRevoked: false } : g)),
-        activities: [newAct, ...prev.activities],
-      }));
-      pushToast(`Invite code rotated to ${nextCode}`);
-      return { ok: true, data: nextCode };
     },
-    [currentUser, isGroupOwner, state.groups, pushToast]
+    [currentUser, hydrateWorkspace, pushToast]
   );
 
   const transferOwnership = useCallback(
-    (groupId: string, newOwnerId: string): ActionResult => {
-      if (!currentUser || !isGroupOwner(groupId)) {
-        return { ok: false, error: 'Only the current owner can transfer ownership.' };
+    async (groupId: string, newOwnerId: string): Promise<ActionResult> => {
+      if (!currentUser) return { ok: false, error: 'Session expired.' };
+      try {
+        await api.groups.transferOwnership(groupId, newOwnerId);
+        await hydrateWorkspace(currentUser);
+        const targetName = state.users.find((u) => u.id === newOwnerId)?.name ?? 'member';
+        pushToast(`Ownership transferred to ${targetName}`);
+        return { ok: true };
+      } catch (err) {
+        const msg = toErrorMessage(err, 'Could not transfer ownership.');
+        pushToast(msg, 'error');
+        return { ok: false, error: msg };
       }
-      if (newOwnerId === currentUser.id) return { ok: false, error: 'Select another member.' };
-      const targetUser = state.users.find((u) => u.id === newOwnerId);
-      const isTargetMember = state.memberships.some((m) => m.groupId === groupId && m.userId === newOwnerId);
-      if (!targetUser || !isTargetMember) {
-        return { ok: false, error: 'Selected user is not an active group member.' };
-      }
-      const newAct: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        groupId,
-        actorId: currentUser.id,
-        actorName: currentUser.name,
-        actionType: 'ownership_transferred',
-        summary: 'transferred group ownership to',
-        targetName: targetUser.name,
-        timestamp: formatNowTime(),
-      };
-      setState((prev) => ({
-        ...prev,
-        groups: prev.groups.map((g) => (g.id === groupId ? { ...g, ownerId: newOwnerId } : g)),
-        memberships: prev.memberships.map((m) => {
-          if (m.groupId !== groupId) return m;
-          if (m.userId === newOwnerId) return { ...m, role: 'owner' };
-          if (m.userId === currentUser.id) return { ...m, role: 'member' };
-          return m;
-        }),
-        activities: [newAct, ...prev.activities],
-      }));
-      pushToast(`Ownership transferred to ${targetUser.name}`);
-      return { ok: true };
     },
-    [currentUser, isGroupOwner, state.users, state.memberships, pushToast]
+    [currentUser, hydrateWorkspace, state.users, pushToast]
   );
 
   const removeMember = useCallback(
-    (groupId: string, memberUserId: string): ActionResult => {
-      if (!currentUser || !isGroupOwner(groupId)) {
-        return { ok: false, error: 'Only the group owner can remove members.' };
+    async (groupId: string, memberUserId: string): Promise<ActionResult> => {
+      if (!currentUser) return { ok: false, error: 'Session expired.' };
+      try {
+        const targetName = state.users.find((u) => u.id === memberUserId)?.name ?? 'member';
+        await api.groups.removeMember(groupId, memberUserId);
+        await hydrateWorkspace(currentUser);
+        pushToast(`Removed ${targetName} from group`, 'info');
+        return { ok: true };
+      } catch (err) {
+        const msg = toErrorMessage(err, 'Could not remove member.');
+        pushToast(msg, 'error');
+        return { ok: false, error: msg };
       }
-      if (memberUserId === currentUser.id) {
-        return { ok: false, error: 'Owners cannot remove themselves. Transfer ownership first.' };
-      }
-      const targetUser = state.users.find((u) => u.id === memberUserId);
-      setState((prev) => ({
-        ...prev,
-        memberships: prev.memberships.filter((m) => !(m.groupId === groupId && m.userId === memberUserId)),
-        // PRD Edge Case: "Assigned member leaves group -> Clear or flag assignment and prompt owner to reassign."
-        tasks: prev.tasks.map((t) =>
-          t.groupId === groupId && t.assigneeId === memberUserId
-            ? {
-                ...t,
-                assigneeId: null,
-                assigneeUnassignedNote: `Unassigned (former member: ${targetUser?.name ?? 'Removed'})`,
-              }
-            : t
-        ),
-      }));
-      pushToast(`Removed ${targetUser?.name ?? 'member'} from group`, 'info');
-      return { ok: true };
     },
-    [currentUser, isGroupOwner, state.users, pushToast]
+    [currentUser, hydrateWorkspace, state.users, pushToast]
   );
 
   const leaveGroup = useCallback(
-    (groupId: string): ActionResult => {
+    async (groupId: string): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Not signed in.' };
-      const members = state.memberships.filter((m) => m.groupId === groupId);
-      if (isGroupOwner(groupId) && members.length > 1) {
-        return {
-          ok: false,
-          error: 'As the group owner, transfer ownership to another member before leaving.',
-        };
+      try {
+        await api.groups.leave(groupId);
+        await hydrateWorkspace(currentUser);
+        navigate({ name: 'dashboard' });
+        pushToast('Left study group', 'info');
+        return { ok: true };
+      } catch (err) {
+        const msg = toErrorMessage(err, 'Could not leave group.');
+        pushToast(msg, 'error');
+        return { ok: false, error: msg };
       }
-      setState((prev) => ({
-        ...prev,
-        memberships: prev.memberships.filter((m) => !(m.groupId === groupId && m.userId === currentUser.id)),
-        tasks: prev.tasks.map((t) =>
-          t.groupId === groupId && t.assigneeId === currentUser.id
-            ? { ...t, assigneeId: null, assigneeUnassignedNote: `Unassigned (${currentUser.name} left)` }
-            : t
-        ),
-        groups:
-          members.length <= 1
-            ? prev.groups.map((g) => (g.id === groupId ? { ...g, status: 'archived' } : g))
-            : prev.groups,
-      }));
-      navigate({ name: 'dashboard' });
-      pushToast('Left study group', 'info');
-      return { ok: true };
     },
-    [currentUser, state.memberships, isGroupOwner, navigate, pushToast]
+    [currentUser, hydrateWorkspace, navigate, pushToast]
   );
 
   // Task Actions
   const createTask = useCallback(
-    (
+    async (
       groupId: string,
       input: { title: string; description?: string; assigneeId: string | null; dueDate: string }
-    ): ActionResult<TaskItem> => {
-      if (!currentUser || !isGroupMember(groupId)) {
-        return { ok: false, error: 'Unauthorized: you must be a member of this group.' };
+    ): Promise<ActionResult<TaskItem>> => {
+      if (!currentUser) return { ok: false, error: 'Session expired.' };
+      try {
+        const { task } = await api.tasks.create(groupId, input);
+        await hydrateWorkspace(currentUser);
+        const normalized = normalizeTask(task);
+        pushToast('Task added');
+        return { ok: true, data: normalized };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Unable to save task.') };
       }
-      const title = input.title.trim();
-      if (!title) return { ok: false, error: 'Task title is required.' };
-      if (input.assigneeId && !isGroupMember(groupId, input.assigneeId)) {
-        return { ok: false, error: 'Assigned user is no longer a member of this group.' };
-      }
-      const newTask: TaskItem = {
-        id: `tsk-${Date.now()}`,
-        groupId,
-        title,
-        description: input.description?.trim() || undefined,
-        assigneeId: input.assigneeId,
-        creatorId: currentUser.id,
-        dueDate: input.dueDate.trim() || '10 Dec 2026',
-        status: 'in_progress',
-        updatedAt: formatTodayDate(),
-      };
-      const newAct: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        groupId,
-        actorId: currentUser.id,
-        actorName: currentUser.name,
-        actionType: 'task_created',
-        summary: 'created task',
-        targetName: title,
-        timestamp: formatNowTime(),
-      };
-      setState((prev) => ({
-        ...prev,
-        tasks: [newTask, ...prev.tasks],
-        activities: [newAct, ...prev.activities],
-      }));
-      pushToast('Task added');
-      return { ok: true, data: newTask };
     },
-    [currentUser, isGroupMember, pushToast]
+    [currentUser, hydrateWorkspace, pushToast]
   );
 
   const updateTask = useCallback(
-    (
+    async (
       taskId: string,
       patch: Partial<Pick<TaskItem, 'title' | 'description' | 'assigneeId' | 'dueDate' | 'status'>>
-    ): ActionResult => {
+    ): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Session expired.' };
       const existing = state.tasks.find((t) => t.id === taskId);
       if (!existing) return { ok: false, error: 'Task not found.' };
-      if (!isGroupMember(existing.groupId)) {
-        return { ok: false, error: 'Unauthorized: membership required.' };
+      try {
+        await api.tasks.update(existing.groupId, taskId, patch);
+        await hydrateWorkspace(currentUser);
+        pushToast('Task updated');
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not update task.') };
       }
-      if (patch.title !== undefined && !patch.title.trim()) {
-        return { ok: false, error: 'Task title cannot be empty.' };
-      }
-      if (patch.assigneeId && !isGroupMember(existing.groupId, patch.assigneeId)) {
-        return { ok: false, error: 'Cannot assign to a non-member.' };
-      }
-      setState((prev) => {
-        const nextStatus = patch.status ?? existing.status;
-        const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
-        const shouldSyncPoints = patch.status !== undefined && patch.status !== existing.status;
-        const nextPointEvents = shouldSyncPoints
-          ? syncPointEvents(prev.pointEvents, {
-              award: nextStatus === 'completed',
-              userId: existing.assigneeId || currentUser.id,
-              sourceId: `task:${taskId}`,
-              kind: 'group_task',
-              title: nextTitle,
-              points: POINTS_PER_GROUP_TASK,
-              earnedAt: formatTodayDate(),
-              isoDate: getLocalIsoDate(0),
-            })
-          : prev.pointEvents;
-
-        return {
-          ...prev,
-          tasks: prev.tasks.map((t) =>
-            t.id === taskId
-              ? {
-                  ...t,
-                  ...patch,
-                  title: nextTitle,
-                  assigneeUnassignedNote: patch.assigneeId ? undefined : t.assigneeUnassignedNote,
-                  completedAt: patch.status === 'completed' ? formatTodayDate() : patch.status ? undefined : t.completedAt,
-                  updatedAt: formatTodayDate(),
-                }
-              : t
-          ),
-          pointEvents: nextPointEvents,
-        };
-      });
-      pushToast('Task updated');
-      return { ok: true };
     },
-    [currentUser, state.tasks, isGroupMember, pushToast]
+    [currentUser, state.tasks, hydrateWorkspace, pushToast]
   );
 
   const toggleTaskStatus = useCallback(
-    (taskId: string): ActionResult => {
+    async (taskId: string): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Session expired.' };
-      const task = state.tasks.find((t) => t.id === taskId);
-      if (!task) return { ok: false, error: 'Task not found.' };
-      if (!isGroupMember(task.groupId)) {
-        return { ok: false, error: 'Unauthorized action.' };
+      const existing = state.tasks.find((t) => t.id === taskId);
+      if (!existing) return { ok: false, error: 'Task not found.' };
+      try {
+        const { task, pointsDelta } = await api.tasks.toggle(existing.groupId, taskId);
+        await hydrateWorkspace(currentUser);
+        pushToast(
+          task.status === 'completed'
+            ? `Task completed${pointsDelta > 0 ? ` (+${pointsDelta} pts)` : ''}`
+            : 'Task reopened',
+          task.status === 'completed' ? 'success' : 'info'
+        );
+        return { ok: true };
+      } catch (err) {
+        const msg = toErrorMessage(err, 'Could not toggle task.');
+        pushToast(msg, 'error');
+        return { ok: false, error: msg };
       }
-      const nextStatus: TaskStatus = task.status === 'completed' ? 'in_progress' : 'completed';
-      const newAct: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        groupId: task.groupId,
-        actorId: currentUser.id,
-        actorName: currentUser.name,
-        actionType: 'task_completed',
-        summary: nextStatus === 'completed' ? 'completed' : 'reopened',
-        targetName: task.title,
-        timestamp: formatNowTime(),
-      };
-      setState((prev) => ({
-        ...prev,
-        tasks: prev.tasks.map((t) =>
-          t.id === taskId
-            ? {
-                ...t,
-                status: nextStatus,
-                completedAt: nextStatus === 'completed' ? formatTodayDate() : undefined,
-                updatedAt: formatTodayDate(),
-              }
-            : t
-        ),
-        activities: [newAct, ...prev.activities],
-        pointEvents: syncPointEvents(prev.pointEvents, {
-          award: nextStatus === 'completed',
-          userId: task.assigneeId || currentUser.id,
-          sourceId: `task:${taskId}`,
-          kind: 'group_task',
-          title: task.title,
-          points: POINTS_PER_GROUP_TASK,
-          earnedAt: formatTodayDate(),
-          isoDate: getLocalIsoDate(0),
-        }),
-      }));
-      pushToast(
-        nextStatus === 'completed' ? `Task completed (+${POINTS_PER_GROUP_TASK} pts)` : 'Task reopened',
-        nextStatus === 'completed' ? 'success' : 'info'
-      );
-      return { ok: true };
     },
-    [currentUser, state.tasks, isGroupMember, pushToast]
+    [currentUser, state.tasks, hydrateWorkspace, pushToast]
   );
 
   const deleteTask = useCallback(
-    (taskId: string): ActionResult => {
+    async (taskId: string): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Session expired.' };
-      const task = state.tasks.find((t) => t.id === taskId);
-      if (!task) return { ok: false, error: 'Task not found.' };
-      const allowed = task.creatorId === currentUser.id || isGroupOwner(task.groupId);
-      if (!allowed) {
-        return { ok: false, error: 'Only the task creator or group owner can delete this task.' };
+      const existing = state.tasks.find((t) => t.id === taskId);
+      if (!existing) return { ok: false, error: 'Task not found.' };
+      try {
+        await api.tasks.remove(existing.groupId, taskId);
+        await hydrateWorkspace(currentUser);
+        pushToast('Task deleted', 'info');
+        return { ok: true };
+      } catch (err) {
+        const msg = toErrorMessage(err, 'Could not delete task.');
+        pushToast(msg, 'error');
+        return { ok: false, error: msg };
       }
-      setState((prev) => ({
-        ...prev,
-        tasks: prev.tasks.filter((t) => t.id !== taskId),
-        pointEvents: prev.pointEvents.filter((ev) => ev.sourceId !== `task:${taskId}`),
-      }));
-      pushToast('Task deleted', 'info');
-      return { ok: true };
     },
-    [currentUser, state.tasks, isGroupOwner, pushToast]
+    [currentUser, state.tasks, hydrateWorkspace, pushToast]
   );
 
   // Study Planner Actions
   const createStudyTarget = useCallback(
-    (input: { subject: string; title: string; plannedMinutes: number; targetDate: string }): ActionResult<StudyTarget> => {
+    async (input: { subject: string; title: string; plannedMinutes: number; targetDate: string }): Promise<ActionResult<StudyTarget>> => {
       if (!currentUser) return { ok: false, error: 'Session expired. Please sign in again.' };
-      const subject = input.subject.trim();
-      const title = input.title.trim();
-      const targetDate = input.targetDate.trim() || getLocalIsoDate(0);
-      const mins = Number(input.plannedMinutes);
-
-      if (!subject) return { ok: false, error: 'Subject is required.' };
-      if (!title) return { ok: false, error: 'Study target description is required.' };
-      if (!Number.isFinite(mins) || mins < 5 || mins > 600) {
-        return { ok: false, error: 'Planned duration must be between 5 and 600 minutes.' };
+      try {
+        const { target } = await api.planner.createTarget(input);
+        setState((prev) => ({ ...prev, studyTargets: [target, ...prev.studyTargets] }));
+        pushToast('Daily study target added');
+        return { ok: true, data: target };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not save study target.') };
       }
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
-        return { ok: false, error: 'Choose a valid target date.' };
-      }
-
-      const todayLabel = formatTodayDate();
-      const newTarget: StudyTarget = {
-        id: `tgt-${Date.now()}`,
-        userId: currentUser.id,
-        subject,
-        title,
-        plannedMinutes: Math.round(mins),
-        targetDate,
-        completed: false,
-        createdAt: todayLabel,
-        updatedAt: todayLabel,
-      };
-      setState((prev) => ({
-        ...prev,
-        studyTargets: [newTarget, ...prev.studyTargets],
-      }));
-      pushToast('Daily study target added');
-      return { ok: true, data: newTarget };
     },
     [currentUser, pushToast]
   );
 
   const updateStudyTarget = useCallback(
-    (
+    async (
       targetId: string,
       patch: Partial<Pick<StudyTarget, 'subject' | 'title' | 'plannedMinutes' | 'targetDate' | 'completed'>>
-    ): ActionResult => {
+    ): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Session expired.' };
-      const existing = state.studyTargets.find((t) => t.id === targetId);
-      if (!existing) return { ok: false, error: 'Study target not found.' };
-      if (existing.userId !== currentUser.id) {
-        return { ok: false, error: 'Unauthorized: you can only edit your own study targets.' };
-      }
-      if (patch.subject !== undefined && !patch.subject.trim()) {
-        return { ok: false, error: 'Subject cannot be empty.' };
-      }
-      if (patch.title !== undefined && !patch.title.trim()) {
-        return { ok: false, error: 'Study target cannot be empty.' };
-      }
-      if (patch.plannedMinutes !== undefined) {
-        const mins = Number(patch.plannedMinutes);
-        if (!Number.isFinite(mins) || mins < 5 || mins > 600) {
-          return { ok: false, error: 'Planned duration must be between 5 and 600 minutes.' };
-        }
-      }
-      if (patch.targetDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(patch.targetDate.trim())) {
-        return { ok: false, error: 'Choose a valid target date.' };
-      }
-
-      setState((prev) => {
-        const nextCompleted = patch.completed !== undefined ? patch.completed : existing.completed;
-        const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
-        const shouldSyncPoints = patch.completed !== undefined && patch.completed !== existing.completed;
-        const nextPointEvents = shouldSyncPoints
-          ? syncPointEvents(prev.pointEvents, {
-              award: nextCompleted,
-              userId: currentUser.id,
-              sourceId: `target:${targetId}`,
-              kind: 'study_target',
-              title: nextTitle,
-              points: POINTS_PER_STUDY_TARGET,
-              earnedAt: formatTodayDate(),
-              isoDate: getLocalIsoDate(0),
-            })
-          : prev.pointEvents;
-
-        return {
+      try {
+        const { target } = await api.planner.updateTarget(targetId, patch);
+        setState((prev) => ({
           ...prev,
-          studyTargets: prev.studyTargets.map((t) => {
-            if (t.id !== targetId) return t;
-            return {
-              ...t,
-              subject: patch.subject !== undefined ? patch.subject.trim() : t.subject,
-              title: nextTitle,
-              plannedMinutes: patch.plannedMinutes !== undefined ? Math.round(patch.plannedMinutes) : t.plannedMinutes,
-              targetDate: patch.targetDate !== undefined ? patch.targetDate.trim() : t.targetDate,
-              completed: nextCompleted,
-              completedAt:
-                patch.completed !== undefined
-                  ? nextCompleted
-                    ? getLocalIsoDate(0)
-                    : undefined
-                  : t.completedAt,
-              updatedAt: formatTodayDate(),
-            };
-          }),
-          pointEvents: nextPointEvents,
-        };
-      });
-      pushToast('Study target updated');
-      return { ok: true };
+          studyTargets: prev.studyTargets.map((t) => (t.id === targetId ? target : t)),
+        }));
+        await refreshGamification();
+        pushToast('Study target updated');
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not update study target.') };
+      }
     },
-    [currentUser, state.studyTargets, pushToast]
+    [currentUser, refreshGamification, pushToast]
   );
 
   const toggleStudyTarget = useCallback(
-    (targetId: string): ActionResult => {
+    async (targetId: string): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Session expired.' };
-      const existing = state.studyTargets.find((t) => t.id === targetId);
-      if (!existing) return { ok: false, error: 'Study target not found.' };
-      if (existing.userId !== currentUser.id) {
-        return { ok: false, error: 'Unauthorized action.' };
+      try {
+        const { target, pointsDelta } = await api.planner.toggleTarget(targetId);
+        setState((prev) => ({
+          ...prev,
+          studyTargets: prev.studyTargets.map((t) => (t.id === targetId ? target : t)),
+        }));
+        await refreshGamification();
+        pushToast(
+          target.completed
+            ? `Study target completed${pointsDelta > 0 ? ` (+${pointsDelta} pts)` : ''}`
+            : 'Study target reopened',
+          target.completed ? 'success' : 'info'
+        );
+        return { ok: true };
+      } catch (err) {
+        const msg = toErrorMessage(err, 'Could not update study target.');
+        pushToast(msg, 'error');
+        return { ok: false, error: msg };
       }
-      const nextCompleted = !existing.completed;
-      setState((prev) => ({
-        ...prev,
-        studyTargets: prev.studyTargets.map((t) =>
-          t.id === targetId
-            ? {
-                ...t,
-                completed: nextCompleted,
-                completedAt: nextCompleted ? getLocalIsoDate(0) : undefined,
-                updatedAt: formatTodayDate(),
-              }
-            : t
-        ),
-        pointEvents: syncPointEvents(prev.pointEvents, {
-          award: nextCompleted,
-          userId: currentUser.id,
-          sourceId: `target:${targetId}`,
-          kind: 'study_target',
-          title: existing.title,
-          points: POINTS_PER_STUDY_TARGET,
-          earnedAt: formatTodayDate(),
-          isoDate: getLocalIsoDate(0),
-        }),
-      }));
-      pushToast(
-        nextCompleted ? `Study target completed (+${POINTS_PER_STUDY_TARGET} pts)` : 'Study target reopened',
-        nextCompleted ? 'success' : 'info'
-      );
-      return { ok: true };
     },
-    [currentUser, state.studyTargets, pushToast]
+    [currentUser, refreshGamification, pushToast]
   );
 
   const deleteStudyTarget = useCallback(
-    (targetId: string): ActionResult => {
+    async (targetId: string): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Session expired.' };
-      const existing = state.studyTargets.find((t) => t.id === targetId);
-      if (!existing) return { ok: false, error: 'Study target not found.' };
-      if (existing.userId !== currentUser.id) {
-        return { ok: false, error: 'Unauthorized action.' };
+      try {
+        await api.planner.deleteTarget(targetId);
+        setState((prev) => ({
+          ...prev,
+          studyTargets: prev.studyTargets.filter((t) => t.id !== targetId),
+        }));
+        await refreshGamification();
+        pushToast('Study target removed', 'info');
+        return { ok: true };
+      } catch (err) {
+        const msg = toErrorMessage(err, 'Could not delete study target.');
+        pushToast(msg, 'error');
+        return { ok: false, error: msg };
       }
-      setState((prev) => ({
-        ...prev,
-        studyTargets: prev.studyTargets.filter((t) => t.id !== targetId),
-        pointEvents: prev.pointEvents.filter((ev) => ev.sourceId !== `target:${targetId}`),
-      }));
-      pushToast('Study target removed', 'info');
-      return { ok: true };
     },
-    [currentUser, state.studyTargets, pushToast]
+    [currentUser, refreshGamification, pushToast]
   );
 
   const getUserGamification = useCallback(
     (userId?: string) => {
       const uid = userId ?? state.currentUserId ?? '';
+      if ((!userId || userId === state.currentUserId) && gamificationSummary) {
+        return gamificationSummary;
+      }
       const activeGroupIds = new Set(
         state.memberships.filter((m) => m.userId === uid).map((m) => m.groupId)
       );
@@ -1109,188 +941,138 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         longestStreak: streak.longestStreak,
         totalPoints,
       });
-      const earnedBadgesCount = badges.filter((b) => b.earned).length;
-      const recentPoints = state.pointEvents.filter((ev) => ev.userId === uid).slice(0, 6);
       return {
         streak,
         totalPoints,
         badges,
-        earnedBadgesCount,
-        recentPoints,
+        earnedBadgesCount: badges.filter((b) => b.earned).length,
+        recentPoints: state.pointEvents.filter((ev) => ev.userId === uid).slice(0, 6),
       };
     },
-    [state.currentUserId, state.memberships, state.studyTargets, state.tasks, state.pointEvents]
+    [gamificationSummary, state.currentUserId, state.memberships, state.studyTargets, state.tasks, state.pointEvents]
   );
 
   // Resource Actions
   const addResource = useCallback(
-    (
+    async (
       groupId: string,
-      input: { title: string; type: ResourceType; urlOrRef: string; fileSizeLabel: string }
-    ): ActionResult<ResourceItem> => {
-      if (!currentUser || !isGroupMember(groupId)) {
-        return { ok: false, error: 'Unauthorized: membership required to share resources.' };
+      input: { title: string; type: ResourceType; urlOrRef: string; fileSizeLabel: string; file?: File | null }
+    ): Promise<ActionResult<ResourceItem>> => {
+      if (!currentUser) return { ok: false, error: 'Session expired.' };
+      try {
+        const { resource } = input.file
+          ? await api.resources.uploadFile(groupId, input.file, input.title)
+          : await api.resources.createLink(groupId, { title: input.title, urlOrRef: input.urlOrRef });
+        await hydrateWorkspace(currentUser);
+        const normalized = normalizeResource(resource);
+        pushToast('Resource shared with group');
+        return { ok: true, data: normalized };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not share resource.') };
       }
-      const title = input.title.trim();
-      const urlOrRef = input.urlOrRef.trim();
-      if (!title || !urlOrRef) {
-        return { ok: false, error: 'Resource title and link or file reference are required.' };
-      }
-      const newRes: ResourceItem = {
-        id: `res-${Date.now()}`,
-        groupId,
-        title,
-        type: input.type,
-        urlOrRef,
-        fileSizeLabel: input.fileSizeLabel || 'External link',
-        creatorId: currentUser.id,
-        createdAt: formatTodayDate(),
-      };
-      const newAct: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        groupId,
-        actorId: currentUser.id,
-        actorName: currentUser.name,
-        actionType: 'resource_shared',
-        summary: 'shared',
-        targetName: title,
-        timestamp: formatNowTime(),
-      };
-      setState((prev) => ({
-        ...prev,
-        resources: [newRes, ...prev.resources],
-        activities: [newAct, ...prev.activities],
-      }));
-      pushToast('Resource shared with group');
-      return { ok: true, data: newRes };
     },
-    [currentUser, isGroupMember, pushToast]
+    [currentUser, hydrateWorkspace, pushToast]
   );
 
   const updateResource = useCallback(
-    (resourceId: string, patch: { title: string; urlOrRef: string }): ActionResult => {
+    async (resourceId: string, patch: { title: string; urlOrRef: string }): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Session expired.' };
       const existing = state.resources.find((r) => r.id === resourceId);
       if (!existing) return { ok: false, error: 'Resource not found.' };
-      const allowed = existing.creatorId === currentUser.id || isGroupOwner(existing.groupId);
-      if (!allowed) {
-        return { ok: false, error: 'Only the contributor or group owner can edit this resource.' };
+      try {
+        const body = existing.type === 'link' ? patch : { title: patch.title };
+        await api.resources.update(existing.groupId, resourceId, body);
+        await hydrateWorkspace(currentUser);
+        pushToast('Resource updated');
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not update resource.') };
       }
-      if (!patch.title.trim() || !patch.urlOrRef.trim()) {
-        return { ok: false, error: 'Title and link cannot be empty.' };
-      }
-      setState((prev) => ({
-        ...prev,
-        resources: prev.resources.map((r) =>
-          r.id === resourceId ? { ...r, title: patch.title.trim(), urlOrRef: patch.urlOrRef.trim() } : r
-        ),
-      }));
-      pushToast('Resource updated');
-      return { ok: true };
     },
-    [currentUser, state.resources, isGroupOwner, pushToast]
+    [currentUser, state.resources, hydrateWorkspace, pushToast]
   );
 
   const deleteResource = useCallback(
-    (resourceId: string): ActionResult => {
+    async (resourceId: string): Promise<ActionResult> => {
       if (!currentUser) return { ok: false, error: 'Session expired.' };
       const existing = state.resources.find((r) => r.id === resourceId);
       if (!existing) return { ok: false, error: 'Resource not found.' };
-      const allowed = existing.creatorId === currentUser.id || isGroupOwner(existing.groupId);
-      if (!allowed) {
-        return { ok: false, error: 'Only the contributor or group owner can remove this resource.' };
+      try {
+        await api.resources.remove(existing.groupId, resourceId);
+        await hydrateWorkspace(currentUser);
+        pushToast('Resource removed', 'info');
+        return { ok: true };
+      } catch (err) {
+        const msg = toErrorMessage(err, 'Could not remove resource.');
+        pushToast(msg, 'error');
+        return { ok: false, error: msg };
       }
-      setState((prev) => ({
-        ...prev,
-        resources: prev.resources.filter((r) => r.id !== resourceId),
-      }));
-      pushToast('Resource removed', 'info');
-      return { ok: true };
     },
-    [currentUser, state.resources, isGroupOwner, pushToast]
+    [currentUser, state.resources, hydrateWorkspace, pushToast]
+  );
+
+  const downloadResource = useCallback(
+    async (resource: ResourceItem) => {
+      try {
+        const ext = resource.type !== 'link' ? `.${resource.type}` : '';
+        const fallbackName =
+          ext && !resource.title.toLowerCase().endsWith(ext) ? `${resource.title}${ext}` : resource.title;
+        await api.resources.download(resource.groupId, resource.id, fallbackName);
+      } catch (err) {
+        pushToast(toErrorMessage(err, 'Could not download file.'), 'error');
+      }
+    },
+    [pushToast]
   );
 
   // Moderation & Admin
   const submitReport = useCallback(
-    (input: { groupId?: string; resourceId?: string; title: string; category: ModerationReport['category'] }): ActionResult<ModerationReport> => {
+    async (input: {
+      groupId?: string;
+      resourceId?: string;
+      title: string;
+      category: ModerationReport['category'];
+    }): Promise<ActionResult<ModerationReport>> => {
       if (!currentUser) return { ok: false, error: 'Sign in required to submit a report.' };
-      if (!input.title.trim()) return { ok: false, error: 'Please describe the issue.' };
-      const nextNum = 105 + state.reports.length;
-      const report: ModerationReport = {
-        id: `RPT-${nextNum}`,
-        reporterId: currentUser.id,
-        reporterName: currentUser.name,
-        groupId: input.groupId,
-        resourceId: input.resourceId,
-        title: input.title.trim(),
-        category: input.category,
-        createdAt: formatTodayDate(),
-        status: 'open',
-      };
-      setState((prev) => ({
-        ...prev,
-        reports: [report, ...prev.reports],
-      }));
-      pushToast(`Report ${report.id} submitted for admin review`);
-      return { ok: true, data: report };
+      try {
+        const { report } = await api.moderation.submitReport(input);
+        const normalized = normalizeReport(report);
+        if (currentUser.role === 'admin') {
+          await hydrateWorkspace(currentUser);
+        }
+        pushToast(`Report ${normalized.code || normalized.id} submitted for admin review`);
+        return { ok: true, data: normalized };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not submit report.') };
+      }
     },
-    [currentUser, state.reports.length, pushToast]
+    [currentUser, hydrateWorkspace, pushToast]
   );
 
   const applyModerationAction = useCallback(
-    (reportId: string, action: string, reason: string): ActionResult => {
+    async (reportId: string, action: string, reason: string): Promise<ActionResult> => {
       if (!currentUser || currentUser.role !== 'admin') {
         return { ok: false, error: 'Admin authorization required.' };
       }
-      const trimmedReason = reason.trim();
-      if (!trimmedReason) {
-        return { ok: false, error: 'An audit reason is required.' };
+      try {
+        const { report } = await api.moderation.applyAction(reportId, { action, reason });
+        await hydrateWorkspace(currentUser);
+        pushToast(`Recorded "${action}" on ${report.code || reportId}`);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not apply moderation action.') };
       }
-      const report = state.reports.find((r) => r.id === reportId);
-      if (!report) return { ok: false, error: 'Report not found.' };
-
-      const auditEntry: AuditEvent = {
-        id: `aud-${Date.now()}`,
-        actorLabel: 'Admin (ops@studyhub)',
-        action: `${action} on ${reportId}`,
-        target: reportId,
-        reason: trimmedReason,
-        timestamp: formatTodayDate(),
-      };
-
-      setState((prev) => {
-        let nextResources = prev.resources;
-        let nextGroups = prev.groups;
-
-        if (action === 'Remove resource' && report.resourceId) {
-          nextResources = prev.resources.filter((r) => r.id !== report.resourceId);
-        }
-        if (action === 'Revoke invite' && report.groupId) {
-          nextGroups = prev.groups.map((g) => (g.id === report.groupId ? { ...g, inviteRevoked: true } : g));
-        }
-
-        return {
-          ...prev,
-          resources: nextResources,
-          groups: nextGroups,
-          reports: prev.reports.map((r) =>
-            r.id === reportId ? { ...r, status: action === 'Dismiss' ? 'dismissed' : 'resolved' } : r
-          ),
-          auditEvents: [auditEntry, ...prev.auditEvents],
-        };
-      });
-
-      pushToast(`Recorded "${action}" on ${reportId}`);
-      return { ok: true };
     },
-    [currentUser, state.reports, pushToast]
+    [currentUser, hydrateWorkspace, pushToast]
   );
 
   const resetDemoData = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY);
-    setState(INITIAL_STATE);
+    setAuthToken(null);
+    setGamificationSummary(null);
+    setAdminMetrics(null);
+    setState((prev) => createEmptyState(prev.theme));
     navigate({ name: 'landing' });
-    pushToast('Demo workspace reset to defaults', 'info');
+    pushToast('Session cleared. Sign in to reload workspace.', 'info');
   }, [navigate, pushToast]);
 
   const value: AppContextValue = {
@@ -1298,6 +1080,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     currentUser,
     route,
     isOnline,
+    isHydrating,
+    adminMetrics,
     toasts,
     pendingInviteCode,
     clearPendingInviteCode,
@@ -1335,6 +1119,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addResource,
     updateResource,
     deleteResource,
+    downloadResource,
     submitReport,
     applyModerationAction,
     resetDemoData,

@@ -25,6 +25,7 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
     addResource,
     updateResource,
     deleteResource,
+    downloadResource,
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -36,6 +37,7 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
   const [newUrl, setNewUrl] = useState('');
   const [newType, setNewType] = useState<ResourceType>('link');
   const [newSize, setNewSize] = useState('External link');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [addError, setAddError] = useState('');
 
   // View Modal
@@ -99,18 +101,20 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
     setNewTitle(file.name);
     setNewType(ext as ResourceType);
     setNewUrl(`file://local/${file.name}`);
+    setSelectedFile(file);
     const kb = Math.max(1, Math.round(file.size / 1024));
     setNewSize(kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`);
   };
 
-  const handleAddSubmit = (e: React.FormEvent) => {
+  const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddError('');
-    const res = addResource(groupId, {
+    const res = await addResource(groupId, {
       title: newTitle,
       type: newType,
       urlOrRef: newUrl,
       fileSizeLabel: newSize,
+      file: selectedFile,
     });
     if (!res.ok) {
       setAddError(res.error || 'Could not add resource.');
@@ -120,6 +124,7 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
     setNewUrl('');
     setNewType('link');
     setNewSize('External link');
+    setSelectedFile(null);
     setAddOpen(false);
   };
 
@@ -130,10 +135,10 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
     setEditError('');
   };
 
-  const handleEditSubmit = (e: React.FormEvent) => {
+  const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRes) return;
-    const res = updateResource(editingRes.id, { title: editTitle, urlOrRef: editUrl });
+    const res = await updateResource(editingRes.id, { title: editTitle, urlOrRef: editUrl });
     if (!res.ok) {
       setEditError(res.error || 'Could not update resource.');
       return;
@@ -427,6 +432,15 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
                   <span>Open link</span>
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
+              )}
+              {!viewingRes.unavailable && viewingRes.urlOrRef.startsWith('/api/') && (
+                <button
+                  type="button"
+                  onClick={() => downloadResource(viewingRes)}
+                  className="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary font-label text-label-md cursor-pointer"
+                >
+                  <span>Download file</span>
+                </button>
               )}
               <button
                 type="button"

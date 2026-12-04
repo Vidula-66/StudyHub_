@@ -32,11 +32,11 @@ export const ProfileScreen: React.FC = () => {
 
   const gamification = getUserGamification();
 
-  const handleProfileSubmit = (e: React.FormEvent) => {
+  const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaveError('');
     setSavedBanner(false);
-    const res = updateProfile(name, academicContext);
+    const res = await updateProfile(name, academicContext);
     if (!res.ok) {
       setSaveError(res.error || 'Could not save profile.');
       return;
@@ -44,9 +44,9 @@ export const ProfileScreen: React.FC = () => {
     setSavedBanner(true);
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     setDeleteError('');
-    const res = requestAccountDeletion();
+    const res = await requestAccountDeletion();
     if (!res.ok) {
       setDeleteError(res.error || 'Unable to process deletion request.');
     }

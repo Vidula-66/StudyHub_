@@ -36,6 +36,7 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
     toggleTaskStatus,
     createTask,
     addResource,
+    downloadResource,
     submitReport,
     pushToast,
   } = useApp();
@@ -56,6 +57,7 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
   const [newResUrl, setNewResUrl] = useState('');
   const [newResType, setNewResType] = useState<ResourceType>('link');
   const [newResSize, setNewResSize] = useState('External link');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [resError, setResError] = useState('');
   const [isSubmittingRes, setIsSubmittingRes] = useState(false);
 
@@ -109,11 +111,11 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
     setTimeout(() => setCopied(false), 1400);
   };
 
-  const handleCreateTask = (e: React.FormEvent) => {
+  const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     setTaskError('');
     const assigneeId = newTaskAssignee || members[0]?.user.id || currentUser.id;
-    const res = createTask(groupId, {
+    const res = await createTask(groupId, {
       title: newTaskTitle,
       assigneeId,
       dueDate: newTaskDue,
@@ -146,20 +148,22 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
     setNewResTitle(file.name);
     setNewResType(ext as ResourceType);
     setNewResUrl(`file://local/${file.name}`);
+    setSelectedFile(file);
     const kb = Math.max(1, Math.round(file.size / 1024));
     setNewResSize(kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`);
   };
 
-  const handleAddResource = (e: React.FormEvent) => {
+  const handleAddResource = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingRes) return;
     setResError('');
     setIsSubmittingRes(true);
-    const res = addResource(groupId, {
+    const res = await addResource(groupId, {
       title: newResTitle,
       type: newResType,
       urlOrRef: newResUrl,
       fileSizeLabel: newResSize,
+      file: selectedFile,
     });
     setIsSubmittingRes(false);
     if (!res.ok) {
@@ -170,13 +174,14 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
     setNewResUrl('');
     setNewResType('link');
     setNewResSize('External link');
+    setSelectedFile(null);
     setResModalOpen(false);
     setActiveTab('resources');
   };
 
-  const handleReportSubmit = (e: React.FormEvent) => {
+  const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = submitReport({
+    const res = await submitReport({
       groupId,
       title: reportTitle,
       category: reportCategory,
@@ -898,6 +903,15 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
                   <span>Open external</span>
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
+              )}
+              {!viewingResource.unavailable && viewingResource.urlOrRef.startsWith('/api/') && (
+                <button
+                  type="button"
+                  onClick={() => downloadResource(viewingResource)}
+                  className="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary font-label text-label-md cursor-pointer"
+                >
+                  <span>Download file</span>
+                </button>
               )}
               <button
                 type="button"

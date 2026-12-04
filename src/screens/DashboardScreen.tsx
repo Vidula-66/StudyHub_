@@ -63,10 +63,10 @@ export const DashboardScreen: React.FC = () => {
 
   if (!currentUser) return null;
 
-  const handleJoinSubmit = (e: React.FormEvent) => {
+  const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setInviteError('');
-    const res = joinByInviteCode(inviteCode);
+    const res = await joinByInviteCode(inviteCode);
     if (!res.ok) {
       setInviteError(res.error || 'Unable to join with that invite code.');
       return;

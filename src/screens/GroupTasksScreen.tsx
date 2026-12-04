@@ -86,10 +86,10 @@ export const GroupTasksScreen: React.FC<{ groupId: string }> = ({ groupId }) => 
     setCreateOpen(true);
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateError('');
-    const res = createTask(groupId, {
+    const res = await createTask(groupId, {
       title: newTitle,
       description: newDesc,
       assigneeId: newAssignee || null,
@@ -115,10 +115,10 @@ export const GroupTasksScreen: React.FC<{ groupId: string }> = ({ groupId }) => 
     setEditError('');
   };
 
-  const handleEditSubmit = (e: React.FormEvent) => {
+  const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTask) return;
-    const res = updateTask(editingTask.id, {
+    const res = await updateTask(editingTask.id, {
       title: editTitle,
       description: editDesc,
       assigneeId: editAssignee || null,

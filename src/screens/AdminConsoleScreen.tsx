@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContext';
 import { ModerationReport } from '../types';
 
 export const AdminConsoleScreen: React.FC = () => {
-  const { state, currentUser, navigate, switchDemoAccount, applyModerationAction } = useApp();
+  const { state, currentUser, adminMetrics, navigate, switchDemoAccount, applyModerationAction } = useApp();
 
   const [pendingAction, setPendingAction] = useState<{ report: ModerationReport; action: string } | null>(null);
   const [reason, setReason] = useState('');
@@ -13,8 +13,9 @@ export const AdminConsoleScreen: React.FC = () => {
 
   const openReports = useMemo(() => state.reports.filter((r) => r.status === 'open'), [state.reports]);
 
-  // Weekly Active Study Groups (WASG): groups with >= 2 members and >= 1 task/resource/activity
+  // Weekly Active Study Groups (WASG): prefer server-computed adminMetrics
   const wasgCount = useMemo(() => {
+    if (adminMetrics) return adminMetrics.wasgCount;
     return state.groups.filter((g) => {
       if (g.status !== 'active') return false;
       const memberCount = state.memberships.filter((m) => m.groupId === g.id).length;
@@ -24,12 +25,12 @@ export const AdminConsoleScreen: React.FC = () => {
         state.activities.some((a) => a.groupId === g.id);
       return memberCount >= 2 && hasAction;
     }).length;
-  }, [state.groups, state.memberships, state.tasks, state.resources, state.activities]);
+  }, [adminMetrics, state.groups, state.memberships, state.tasks, state.resources, state.activities]);
 
-  const studentCount = useMemo(
-    () => state.users.filter((u) => u.role === 'student' && u.status === 'active').length,
-    [state.users]
-  );
+  const studentCount = useMemo(() => {
+    if (adminMetrics) return adminMetrics.studentCount;
+    return state.users.filter((u) => u.role === 'student' && u.status === 'active').length;
+  }, [adminMetrics, state.users]);
 
   // Enforce least-privilege Admin-only access (FR-ADM-01, FR-AUTH-03)
   if (!currentUser || currentUser.role !== 'admin') {
@@ -53,10 +54,10 @@ export const AdminConsoleScreen: React.FC = () => {
     setModError('');
   };
 
-  const handleModSubmit = (e: React.FormEvent) => {
+  const handleModSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pendingAction) return;
-    const res = applyModerationAction(pendingAction.report.id, pendingAction.action, reason);
+    const res = await applyModerationAction(pendingAction.report.id, pendingAction.action, reason);
     if (!res.ok) {
       setModError(res.error || 'Could not apply moderation action.');
       return;
@@ -150,7 +151,7 @@ export const AdminConsoleScreen: React.FC = () => {
                   <div className="flex flex-col gap-0.5">
                     <div className="flex flex-wrap items-center gap-gutter-sm">
                       <span className="font-mono text-mono-sm text-light-primary dark:text-dark-primary">
-                        {report.id}
+                        {report.code || report.id}
                       </span>
                       <span className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
                         {report.title}
@@ -203,7 +204,7 @@ export const AdminConsoleScreen: React.FC = () => {
       <Modal open={!!pendingAction} onClose={() => setPendingAction(null)} titleId="mod-modal-title">
         <form onSubmit={handleModSubmit} className="flex flex-col gap-gutter-md">
           <h3 id="mod-modal-title" className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">
-            {pendingAction ? `${pendingAction.action} (${pendingAction.report.id})` : 'Confirm moderation action'}
+            {pendingAction ? `${pendingAction.action} (${pendingAction.report.code || pendingAction.report.id})` : 'Confirm moderation action'}
           </h3>
           <label className="flex flex-col gap-1.5">
             <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">

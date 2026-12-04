@@ -228,10 +228,10 @@ export const StudyPlannerScreen: React.FC = () => {
     setCreateOpen(true);
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateError('');
-    const res = createStudyTarget({
+    const res = await createStudyTarget({
       subject: newSubject,
       title: newTitle,
       plannedMinutes: newMinutes,
@@ -254,11 +254,11 @@ export const StudyPlannerScreen: React.FC = () => {
     setEditError('');
   };
 
-  const handleEditSubmit = (e: React.FormEvent) => {
+  const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTarget) return;
     setEditError('');
-    const res = updateStudyTarget(editingTarget.id, {
+    const res = await updateStudyTarget(editingTarget.id, {
       subject: editSubject,
       title: editTitle,
       plannedMinutes: editMinutes,

@@ -35,3 +35,33 @@ export function validateBody(validatorFn) {
 export function escapeRegExp(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+function sanitizePlainValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(sanitizePlainValue);
+  }
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const clean = {};
+    for (const [key, nested] of Object.entries(value)) {
+      if (key.startsWith('$') || key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        continue;
+      }
+      clean[key] = sanitizePlainValue(nested);
+    }
+    return clean;
+  }
+  return value;
+}
+
+/**
+ * Strips MongoDB operator (`$`-prefixed) and prototype-pollution keys from JSON bodies and query objects.
+ */
+export function stripDollarKeys(req, _res, next) {
+  if (req.body && typeof req.body === 'object') {
+    req.body = sanitizePlainValue(req.body);
+  }
+  if (req.query && typeof req.query === 'object') {
+    req.query = sanitizePlainValue(req.query);
+  }
+  return next();
+}
