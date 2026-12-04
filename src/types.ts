@@ -98,12 +98,38 @@ export interface AuditEvent {
   timestamp: string;
 }
 
+export interface StudyTarget {
+  id: string;
+  userId: string;
+  subject: string;
+  title: string;
+  plannedMinutes: number;
+  targetDate: string; // ISO YYYY-MM-DD
+  completed: boolean;
+  completedAt?: string; // ISO YYYY-MM-DD
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PointEvent {
+  id: string;
+  userId: string;
+  sourceId: string; // e.g. 'target:tgt-1' or 'task:tsk-4'
+  kind: 'study_target' | 'group_task';
+  title: string;
+  points: number;
+  earnedAt: string; // Display date e.g. '04 Dec 2026'
+  isoDate: string; // ISO YYYY-MM-DD
+}
+
 export interface AppState {
   users: User[];
   currentUserId: string | null;
   groups: StudyGroup[];
   memberships: Membership[];
   tasks: TaskItem[];
+  studyTargets: StudyTarget[];
+  pointEvents: PointEvent[];
   resources: ResourceItem[];
   activities: ActivityEvent[];
   reports: ModerationReport[];
@@ -114,6 +140,7 @@ export interface AppState {
 export type AppRoute =
   | { name: 'landing' }
   | { name: 'dashboard' }
+  | { name: 'planner' }
   | { name: 'create_join' }
   | { name: 'group_workspace'; groupId: string; tab?: 'tasks' | 'resources' | 'members' | 'activity' }
   | { name: 'group_tasks'; groupId: string }

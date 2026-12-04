@@ -15,6 +15,7 @@ import { GroupTasksScreen } from './screens/GroupTasksScreen';
 import { GroupWorkspaceScreen } from './screens/GroupWorkspaceScreen';
 import { LandingScreen } from './screens/LandingScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
+import { StudyPlannerScreen } from './screens/StudyPlannerScreen';
 
 const AppRouter: React.FC = () => {
   const { route, currentUser } = useApp();
@@ -35,6 +36,8 @@ const AppRouter: React.FC = () => {
       return <LandingScreen />;
     case 'dashboard':
       return <DashboardScreen />;
+    case 'planner':
+      return <StudyPlannerScreen />;
     case 'create_join':
       return <CreateJoinGroupScreen />;
     case 'group_workspace':

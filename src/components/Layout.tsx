@@ -92,7 +92,7 @@ export const ThemeToggleButton: React.FC = () => {
 };
 
 interface AuthShellProps {
-  activeNav: 'dashboard' | 'groups' | 'profile';
+  activeNav: 'dashboard' | 'planner' | 'groups' | 'profile';
   children: React.ReactNode;
   maxWidth?: 'max-w-7xl' | 'max-w-4xl';
 }
@@ -143,6 +143,18 @@ export const AuthShell: React.FC<AuthShellProps> = ({ activeNav, children, maxWi
                 }`}
               >
                 Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'planner' })}
+                aria-current={activeNav === 'planner' ? 'page' : undefined}
+                className={`px-gutter-md py-2 rounded-full font-label text-label-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  activeNav === 'planner'
+                    ? 'bg-light-surface-container dark:bg-dark-surface-container text-light-primary dark:text-dark-primary'
+                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container'
+                }`}
+              >
+                Study Planner
               </button>
               <button
                 type="button"
@@ -211,6 +223,17 @@ export const AuthShell: React.FC<AuthShellProps> = ({ activeNav, children, maxWi
             }`}
           >
             Dashboard
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate({ name: 'planner' })}
+            className={`px-3 py-1.5 rounded-full font-label text-label-md whitespace-nowrap ${
+              activeNav === 'planner'
+                ? 'bg-light-surface-container dark:bg-dark-surface-container text-light-primary dark:text-dark-primary'
+                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+            }`}
+          >
+            Planner
           </button>
           <button
             type="button"

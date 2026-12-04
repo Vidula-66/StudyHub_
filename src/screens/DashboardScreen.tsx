@@ -1,10 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowRight, Plus, Sparkles } from 'lucide-react';
+import { ArrowRight, Award, Flame, Plus, Sparkles } from 'lucide-react';
+import { StreakDaysStrip } from '../components/GamificationCards';
 import { AuthShell } from '../components/Layout';
 import { SafeImage } from '../components/MediaImage';
 import { TaskStatusBadge } from '../components/StatusBadge';
 import { useApp } from '../context/AppContext';
-import { getFirstName } from '../utils/format';
+import { getFirstName, getLocalIsoDate } from '../utils/format';
 import { DEFAULT_GROUP_COVER, getGroupCoverImage } from '../utils/media';
 
 export const DashboardScreen: React.FC = () => {
@@ -17,6 +18,7 @@ export const DashboardScreen: React.FC = () => {
     toggleTaskStatus,
     joinByInviteCode,
     completeOnboarding,
+    getUserGamification,
   } = useApp();
 
   const inviteInputRef = useRef<HTMLInputElement>(null);
@@ -46,6 +48,18 @@ export const DashboardScreen: React.FC = () => {
     () => state.resources.filter((r) => groupIds.has(r.groupId)).length,
     [state.resources, groupIds]
   );
+
+  const todayIso = getLocalIsoDate(0);
+  const myTodayTargets = useMemo(() => {
+    if (!currentUser) return [];
+    return state.studyTargets.filter((t) => t.userId === currentUser.id && t.targetDate === todayIso);
+  }, [state.studyTargets, currentUser, todayIso]);
+
+  const completedTodayTargets = myTodayTargets.filter((t) => t.completed).length;
+  const dailyTargetPct =
+    myTodayTargets.length > 0 ? Math.round((completedTodayTargets / myTodayTargets.length) * 100) : 0;
+
+  const gamification = getUserGamification();
 
   if (!currentUser) return null;
 
@@ -441,6 +455,96 @@ export const DashboardScreen: React.FC = () => {
                   Resources shared
                 </span>
               </div>
+            </div>
+
+            <div className="pt-gutter-sm border-t border-light-outline-variant/40 dark:border-dark-outline-variant/40 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">
+                  Today&apos;s study targets
+                </span>
+                <span className="font-mono text-mono-sm text-light-primary dark:text-dark-primary tabular-nums">
+                  {completedTodayTargets} / {myTodayTargets.length} ({dailyTargetPct}%)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'planner' })}
+                className="inline-flex items-center gap-1 font-label text-label-md text-light-primary dark:text-dark-primary hover:underline self-start cursor-pointer"
+              >
+                <span>Open study planner</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </article>
+
+          {/* Study Streak & Rewards Summary */}
+          <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 rounded-lg p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+            <header className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-md bg-warning-container text-on-warning-container inline-flex items-center justify-center shrink-0">
+                  <Flame className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <h2 className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+                  Streak &amp; rewards
+                </h2>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-primary dark:text-dark-primary font-mono text-mono-sm tabular-nums">
+                {gamification.totalPoints} PTS
+              </span>
+            </header>
+
+            <div className="grid grid-cols-3 gap-gutter-xs text-center">
+              <div className="p-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container">
+                <div className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums">
+                  {gamification.streak.currentStreak}d
+                </div>
+                <div className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Current
+                </div>
+              </div>
+              <div className="p-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container">
+                <div className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums">
+                  {gamification.streak.longestStreak}d
+                </div>
+                <div className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Longest
+                </div>
+              </div>
+              <div className="p-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container">
+                <div className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface tabular-nums">
+                  {gamification.streak.activeDaysCount}d
+                </div>
+                <div className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Active days
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Last 7 days
+                </span>
+                <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  {gamification.streak.studiedToday ? 'Studied today' : 'Pending today'}
+                </span>
+              </div>
+              <StreakDaysStrip days={gamification.streak.recent7Days} compact />
+            </div>
+
+            <div className="pt-gutter-sm border-t border-light-outline-variant/40 dark:border-dark-outline-variant/40 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-label text-label-md text-light-on-surface dark:text-dark-on-surface tabular-nums">
+                <Award className="w-4 h-4 text-light-primary dark:text-dark-primary" aria-hidden="true" />
+                {gamification.earnedBadgesCount} / {gamification.badges.length} badges earned
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'planner' })}
+                className="inline-flex items-center gap-1 font-label text-label-md text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+              >
+                <span>View all</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
             </div>
           </article>
         </aside>

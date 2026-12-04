@@ -6,14 +6,27 @@ import {
   AppState,
   AuditEvent,
   ModerationReport,
+  PointEvent,
   ResourceItem,
   ResourceType,
   StudyGroup,
+  StudyTarget,
   TaskItem,
   TaskStatus,
   ThemeMode,
   User,
 } from '../types';
+import { getLocalIsoDate } from '../utils/format';
+import {
+  buildPointEventsFromCompletions,
+  computeStudyStreak,
+  evaluateStudyBadges,
+  getUserTotalPoints,
+  POINTS_PER_GROUP_TASK,
+  POINTS_PER_STUDY_TARGET,
+  StudyBadge,
+  StudyStreakSummary,
+} from '../utils/gamification';
 
 const STORAGE_KEY = 'studyhub_state_v1';
 
@@ -70,6 +83,24 @@ interface AppContextValue {
   toggleTaskStatus: (taskId: string) => ActionResult;
   deleteTask: (taskId: string) => ActionResult;
 
+  // Study Planner Targets
+  createStudyTarget: (input: { subject: string; title: string; plannedMinutes: number; targetDate: string }) => ActionResult<StudyTarget>;
+  updateStudyTarget: (
+    targetId: string,
+    patch: Partial<Pick<StudyTarget, 'subject' | 'title' | 'plannedMinutes' | 'targetDate' | 'completed'>>
+  ) => ActionResult;
+  toggleStudyTarget: (targetId: string) => ActionResult;
+  deleteStudyTarget: (targetId: string) => ActionResult;
+
+  // Streaks, Points & Badges
+  getUserGamification: (userId?: string) => {
+    streak: StudyStreakSummary;
+    totalPoints: number;
+    badges: StudyBadge[];
+    earnedBadgesCount: number;
+    recentPoints: PointEvent[];
+  };
+
   // Resources
   addResource: (groupId: string, input: { title: string; type: ResourceType; urlOrRef: string; fileSizeLabel: string }) => ActionResult<ResourceItem>;
   updateResource: (resourceId: string, patch: { title: string; urlOrRef: string }) => ActionResult;
@@ -101,6 +132,7 @@ function formatNowTime(): string {
 function parseRouteFromLocation(): AppRoute {
   const path = window.location.pathname;
   if (path === '/dashboard') return { name: 'dashboard' };
+  if (path === '/planner') return { name: 'planner' };
   if (path === '/groups/new') return { name: 'create_join' };
   if (path === '/profile') return { name: 'profile' };
   if (path === '/admin') return { name: 'admin' };
@@ -126,6 +158,8 @@ function routeToPath(route: AppRoute): string {
       return '/';
     case 'dashboard':
       return '/dashboard';
+    case 'planner':
+      return '/planner';
     case 'create_join':
       return '/groups/new';
     case 'group_workspace':
@@ -147,14 +181,54 @@ function loadPersistedState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL_STATE;
-    const parsed = JSON.parse(raw) as AppState;
+    const parsed = JSON.parse(raw) as Partial<AppState>;
     if (!parsed || !Array.isArray(parsed.users) || !Array.isArray(parsed.groups)) {
       return INITIAL_STATE;
     }
-    return parsed;
+    const studyTargets = Array.isArray(parsed.studyTargets) ? parsed.studyTargets : INITIAL_STATE.studyTargets;
+    const tasks = Array.isArray(parsed.tasks) ? parsed.tasks : INITIAL_STATE.tasks;
+    const pointEvents = Array.isArray(parsed.pointEvents)
+      ? parsed.pointEvents
+      : buildPointEventsFromCompletions(studyTargets, tasks);
+
+    return {
+      ...INITIAL_STATE,
+      ...parsed,
+      tasks,
+      studyTargets,
+      pointEvents,
+    };
   } catch {
     return INITIAL_STATE;
   }
+}
+
+function syncPointEvents(
+  events: PointEvent[],
+  params: {
+    award: boolean;
+    userId: string;
+    sourceId: string;
+    kind: PointEvent['kind'];
+    title: string;
+    points: number;
+    earnedAt: string;
+    isoDate: string;
+  }
+): PointEvent[] {
+  const withoutSource = events.filter((ev) => ev.sourceId !== params.sourceId);
+  if (!params.award) return withoutSource;
+  const newEvent: PointEvent = {
+    id: `pts-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    userId: params.userId,
+    sourceId: params.sourceId,
+    kind: params.kind,
+    title: params.title,
+    points: params.points,
+    earnedAt: params.earnedAt,
+    isoDate: params.isoDate,
+  };
+  return [newEvent, ...withoutSource];
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -732,21 +806,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (patch.assigneeId && !isGroupMember(existing.groupId, patch.assigneeId)) {
         return { ok: false, error: 'Cannot assign to a non-member.' };
       }
-      setState((prev) => ({
-        ...prev,
-        tasks: prev.tasks.map((t) =>
-          t.id === taskId
-            ? {
-                ...t,
-                ...patch,
-                title: patch.title !== undefined ? patch.title.trim() : t.title,
-                assigneeUnassignedNote: patch.assigneeId ? undefined : t.assigneeUnassignedNote,
-                completedAt: patch.status === 'completed' ? formatTodayDate() : patch.status ? undefined : t.completedAt,
-                updatedAt: formatTodayDate(),
-              }
-            : t
-        ),
-      }));
+      setState((prev) => {
+        const nextStatus = patch.status ?? existing.status;
+        const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
+        const shouldSyncPoints = patch.status !== undefined && patch.status !== existing.status;
+        const nextPointEvents = shouldSyncPoints
+          ? syncPointEvents(prev.pointEvents, {
+              award: nextStatus === 'completed',
+              userId: existing.assigneeId || currentUser.id,
+              sourceId: `task:${taskId}`,
+              kind: 'group_task',
+              title: nextTitle,
+              points: POINTS_PER_GROUP_TASK,
+              earnedAt: formatTodayDate(),
+              isoDate: getLocalIsoDate(0),
+            })
+          : prev.pointEvents;
+
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === taskId
+              ? {
+                  ...t,
+                  ...patch,
+                  title: nextTitle,
+                  assigneeUnassignedNote: patch.assigneeId ? undefined : t.assigneeUnassignedNote,
+                  completedAt: patch.status === 'completed' ? formatTodayDate() : patch.status ? undefined : t.completedAt,
+                  updatedAt: formatTodayDate(),
+                }
+              : t
+          ),
+          pointEvents: nextPointEvents,
+        };
+      });
       pushToast('Task updated');
       return { ok: true };
     },
@@ -785,10 +878,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : t
         ),
         activities: [newAct, ...prev.activities],
+        pointEvents: syncPointEvents(prev.pointEvents, {
+          award: nextStatus === 'completed',
+          userId: task.assigneeId || currentUser.id,
+          sourceId: `task:${taskId}`,
+          kind: 'group_task',
+          title: task.title,
+          points: POINTS_PER_GROUP_TASK,
+          earnedAt: formatTodayDate(),
+          isoDate: getLocalIsoDate(0),
+        }),
       }));
+      pushToast(
+        nextStatus === 'completed' ? `Task completed (+${POINTS_PER_GROUP_TASK} pts)` : 'Task reopened',
+        nextStatus === 'completed' ? 'success' : 'info'
+      );
       return { ok: true };
     },
-    [currentUser, state.tasks, isGroupMember]
+    [currentUser, state.tasks, isGroupMember, pushToast]
   );
 
   const deleteTask = useCallback(
@@ -803,11 +910,216 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setState((prev) => ({
         ...prev,
         tasks: prev.tasks.filter((t) => t.id !== taskId),
+        pointEvents: prev.pointEvents.filter((ev) => ev.sourceId !== `task:${taskId}`),
       }));
       pushToast('Task deleted', 'info');
       return { ok: true };
     },
     [currentUser, state.tasks, isGroupOwner, pushToast]
+  );
+
+  // Study Planner Actions
+  const createStudyTarget = useCallback(
+    (input: { subject: string; title: string; plannedMinutes: number; targetDate: string }): ActionResult<StudyTarget> => {
+      if (!currentUser) return { ok: false, error: 'Session expired. Please sign in again.' };
+      const subject = input.subject.trim();
+      const title = input.title.trim();
+      const targetDate = input.targetDate.trim() || getLocalIsoDate(0);
+      const mins = Number(input.plannedMinutes);
+
+      if (!subject) return { ok: false, error: 'Subject is required.' };
+      if (!title) return { ok: false, error: 'Study target description is required.' };
+      if (!Number.isFinite(mins) || mins < 5 || mins > 600) {
+        return { ok: false, error: 'Planned duration must be between 5 and 600 minutes.' };
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+        return { ok: false, error: 'Choose a valid target date.' };
+      }
+
+      const todayLabel = formatTodayDate();
+      const newTarget: StudyTarget = {
+        id: `tgt-${Date.now()}`,
+        userId: currentUser.id,
+        subject,
+        title,
+        plannedMinutes: Math.round(mins),
+        targetDate,
+        completed: false,
+        createdAt: todayLabel,
+        updatedAt: todayLabel,
+      };
+      setState((prev) => ({
+        ...prev,
+        studyTargets: [newTarget, ...prev.studyTargets],
+      }));
+      pushToast('Daily study target added');
+      return { ok: true, data: newTarget };
+    },
+    [currentUser, pushToast]
+  );
+
+  const updateStudyTarget = useCallback(
+    (
+      targetId: string,
+      patch: Partial<Pick<StudyTarget, 'subject' | 'title' | 'plannedMinutes' | 'targetDate' | 'completed'>>
+    ): ActionResult => {
+      if (!currentUser) return { ok: false, error: 'Session expired.' };
+      const existing = state.studyTargets.find((t) => t.id === targetId);
+      if (!existing) return { ok: false, error: 'Study target not found.' };
+      if (existing.userId !== currentUser.id) {
+        return { ok: false, error: 'Unauthorized: you can only edit your own study targets.' };
+      }
+      if (patch.subject !== undefined && !patch.subject.trim()) {
+        return { ok: false, error: 'Subject cannot be empty.' };
+      }
+      if (patch.title !== undefined && !patch.title.trim()) {
+        return { ok: false, error: 'Study target cannot be empty.' };
+      }
+      if (patch.plannedMinutes !== undefined) {
+        const mins = Number(patch.plannedMinutes);
+        if (!Number.isFinite(mins) || mins < 5 || mins > 600) {
+          return { ok: false, error: 'Planned duration must be between 5 and 600 minutes.' };
+        }
+      }
+      if (patch.targetDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(patch.targetDate.trim())) {
+        return { ok: false, error: 'Choose a valid target date.' };
+      }
+
+      setState((prev) => {
+        const nextCompleted = patch.completed !== undefined ? patch.completed : existing.completed;
+        const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
+        const shouldSyncPoints = patch.completed !== undefined && patch.completed !== existing.completed;
+        const nextPointEvents = shouldSyncPoints
+          ? syncPointEvents(prev.pointEvents, {
+              award: nextCompleted,
+              userId: currentUser.id,
+              sourceId: `target:${targetId}`,
+              kind: 'study_target',
+              title: nextTitle,
+              points: POINTS_PER_STUDY_TARGET,
+              earnedAt: formatTodayDate(),
+              isoDate: getLocalIsoDate(0),
+            })
+          : prev.pointEvents;
+
+        return {
+          ...prev,
+          studyTargets: prev.studyTargets.map((t) => {
+            if (t.id !== targetId) return t;
+            return {
+              ...t,
+              subject: patch.subject !== undefined ? patch.subject.trim() : t.subject,
+              title: nextTitle,
+              plannedMinutes: patch.plannedMinutes !== undefined ? Math.round(patch.plannedMinutes) : t.plannedMinutes,
+              targetDate: patch.targetDate !== undefined ? patch.targetDate.trim() : t.targetDate,
+              completed: nextCompleted,
+              completedAt:
+                patch.completed !== undefined
+                  ? nextCompleted
+                    ? getLocalIsoDate(0)
+                    : undefined
+                  : t.completedAt,
+              updatedAt: formatTodayDate(),
+            };
+          }),
+          pointEvents: nextPointEvents,
+        };
+      });
+      pushToast('Study target updated');
+      return { ok: true };
+    },
+    [currentUser, state.studyTargets, pushToast]
+  );
+
+  const toggleStudyTarget = useCallback(
+    (targetId: string): ActionResult => {
+      if (!currentUser) return { ok: false, error: 'Session expired.' };
+      const existing = state.studyTargets.find((t) => t.id === targetId);
+      if (!existing) return { ok: false, error: 'Study target not found.' };
+      if (existing.userId !== currentUser.id) {
+        return { ok: false, error: 'Unauthorized action.' };
+      }
+      const nextCompleted = !existing.completed;
+      setState((prev) => ({
+        ...prev,
+        studyTargets: prev.studyTargets.map((t) =>
+          t.id === targetId
+            ? {
+                ...t,
+                completed: nextCompleted,
+                completedAt: nextCompleted ? getLocalIsoDate(0) : undefined,
+                updatedAt: formatTodayDate(),
+              }
+            : t
+        ),
+        pointEvents: syncPointEvents(prev.pointEvents, {
+          award: nextCompleted,
+          userId: currentUser.id,
+          sourceId: `target:${targetId}`,
+          kind: 'study_target',
+          title: existing.title,
+          points: POINTS_PER_STUDY_TARGET,
+          earnedAt: formatTodayDate(),
+          isoDate: getLocalIsoDate(0),
+        }),
+      }));
+      pushToast(
+        nextCompleted ? `Study target completed (+${POINTS_PER_STUDY_TARGET} pts)` : 'Study target reopened',
+        nextCompleted ? 'success' : 'info'
+      );
+      return { ok: true };
+    },
+    [currentUser, state.studyTargets, pushToast]
+  );
+
+  const deleteStudyTarget = useCallback(
+    (targetId: string): ActionResult => {
+      if (!currentUser) return { ok: false, error: 'Session expired.' };
+      const existing = state.studyTargets.find((t) => t.id === targetId);
+      if (!existing) return { ok: false, error: 'Study target not found.' };
+      if (existing.userId !== currentUser.id) {
+        return { ok: false, error: 'Unauthorized action.' };
+      }
+      setState((prev) => ({
+        ...prev,
+        studyTargets: prev.studyTargets.filter((t) => t.id !== targetId),
+        pointEvents: prev.pointEvents.filter((ev) => ev.sourceId !== `target:${targetId}`),
+      }));
+      pushToast('Study target removed', 'info');
+      return { ok: true };
+    },
+    [currentUser, state.studyTargets, pushToast]
+  );
+
+  const getUserGamification = useCallback(
+    (userId?: string) => {
+      const uid = userId ?? state.currentUserId ?? '';
+      const activeGroupIds = new Set(
+        state.memberships.filter((m) => m.userId === uid).map((m) => m.groupId)
+      );
+      const streak = computeStudyStreak(uid, state.studyTargets, state.tasks, activeGroupIds);
+      const totalPoints = getUserTotalPoints(uid, state.pointEvents);
+      const completedTargetsCount = state.studyTargets.filter((t) => t.userId === uid && t.completed).length;
+      const completedTasksCount = state.tasks.filter(
+        (t) => t.assigneeId === uid && activeGroupIds.has(t.groupId) && t.status === 'completed'
+      ).length;
+      const badges = evaluateStudyBadges({
+        completedTargetsCount,
+        completedTasksCount,
+        longestStreak: streak.longestStreak,
+        totalPoints,
+      });
+      const earnedBadgesCount = badges.filter((b) => b.earned).length;
+      const recentPoints = state.pointEvents.filter((ev) => ev.userId === uid).slice(0, 6);
+      return {
+        streak,
+        totalPoints,
+        badges,
+        earnedBadgesCount,
+        recentPoints,
+      };
+    },
+    [state.currentUserId, state.memberships, state.studyTargets, state.tasks, state.pointEvents]
   );
 
   // Resource Actions
@@ -1015,6 +1327,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateTask,
     toggleTaskStatus,
     deleteTask,
+    createStudyTarget,
+    updateStudyTarget,
+    toggleStudyTarget,
+    deleteStudyTarget,
+    getUserGamification,
     addResource,
     updateResource,
     deleteResource,

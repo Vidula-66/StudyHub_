@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { LogOut, Moon, RotateCcw, Sun } from 'lucide-react';
+import { Award, Flame, LogOut, Moon, RotateCcw, Sun, Trophy } from 'lucide-react';
+import { BadgeCard } from '../components/GamificationCards';
 import { AuthShell } from '../components/Layout';
 import { SafeImage } from '../components/MediaImage';
 import { Modal } from '../components/Modal';
@@ -10,11 +11,13 @@ export const ProfileScreen: React.FC = () => {
   const {
     state,
     currentUser,
+    navigate,
     signOut,
     updateProfile,
     setTheme,
     requestAccountDeletion,
     resetDemoData,
+    getUserGamification,
   } = useApp();
 
   const [name, setName] = useState(currentUser?.name ?? '');
@@ -26,6 +29,8 @@ export const ProfileScreen: React.FC = () => {
   const [deleteError, setDeleteError] = useState('');
 
   if (!currentUser) return null;
+
+  const gamification = getUserGamification();
 
   const handleProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -157,6 +162,71 @@ export const ProfileScreen: React.FC = () => {
             </button>
           </div>
         </form>
+      </article>
+
+      {/* Study Streaks, Points & Badges Summary */}
+      <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant/60 rounded-lg p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+        <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div>
+            <h2 className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">
+              Study streaks &amp; achievements
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
+              Earned from completed study targets and group coursework tasks.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate({ name: 'planner' })}
+            className="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+          >
+            Open study planner →
+          </button>
+        </header>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
+          <div className="p-3 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-0.5">
+            <span className="inline-flex items-center gap-1 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <Flame className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
+              Current streak
+            </span>
+            <span className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">
+              {gamification.streak.currentStreak}d
+            </span>
+          </div>
+          <div className="p-3 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-0.5">
+            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Longest streak
+            </span>
+            <span className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">
+              {gamification.streak.longestStreak}d
+            </span>
+          </div>
+          <div className="p-3 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-0.5">
+            <span className="inline-flex items-center gap-1 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <Trophy className="w-3.5 h-3.5 text-light-primary dark:text-dark-primary" aria-hidden="true" />
+              Points
+            </span>
+            <span className="font-headline text-headline-sm text-light-primary dark:text-dark-primary tabular-nums">
+              {gamification.totalPoints} pts
+            </span>
+          </div>
+          <div className="p-3 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-0.5">
+            <span className="inline-flex items-center gap-1 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              <Award className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+              Badges
+            </span>
+            <span className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">
+              {gamification.earnedBadgesCount} / {gamification.badges.length}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
+          {gamification.badges.map((badge) => (
+            <BadgeCard key={badge.id} badge={badge} />
+          ))}
+        </div>
       </article>
 
       {/* Appearance Preferences */}
