@@ -268,13 +268,15 @@ export const AuthShell: React.FC<AuthShellProps> = ({ activeNav, children, maxWi
         <div className="max-w-7xl mx-auto px-page-margin flex flex-wrap items-center justify-between gap-gutter-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
           <span className="font-body text-body-sm">Collaborative Study Hub · MERN Academic Pilot</span>
           <div className="flex items-center gap-gutter-md">
-            <button
-              type="button"
-              onClick={() => navigate({ name: 'admin' })}
-              className="font-body text-body-sm hover:text-light-primary dark:hover:text-dark-primary cursor-pointer"
-            >
-              Admin Console
-            </button>
+            {currentUser?.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'admin' })}
+                className="font-body text-body-sm hover:text-light-primary dark:hover:text-dark-primary cursor-pointer"
+              >
+                Admin Console
+              </button>
+            )}
             {currentUser && (
               <span className="font-body text-body-sm">Signed in as {currentUser.email}</span>
             )}

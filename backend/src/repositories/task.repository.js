@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { escapeRegExp } from '../middlewares/validate.js';
 import { Task } from '../models/Task.js';
 
@@ -30,6 +31,21 @@ export const taskRepository = {
 
   async countByGroup(groupId) {
     return Task.countDocuments({ groupId });
+  },
+
+  async findGroupIdsWithRecentActivity(groupIds, since, until = new Date()) {
+    const objectIds = (groupIds || [])
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+    if (objectIds.length === 0) return [];
+    const ids = await Task.distinct('groupId', {
+      groupId: { $in: objectIds },
+      $or: [
+        { updatedAt: { $gte: since, $lte: until } },
+        { createdAt: { $gte: since, $lte: until } },
+      ],
+    }).exec();
+    return ids.map((id) => String(id));
   },
 
   async create(data) {

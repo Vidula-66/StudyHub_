@@ -1,6 +1,14 @@
+import mongoose from 'mongoose';
+import { escapeRegExp } from '../middlewares/validate.js';
 import { ActivityEvent } from '../models/ActivityEvent.js';
 import { Membership } from '../models/Membership.js';
 import { StudyGroup } from '../models/StudyGroup.js';
+
+function toObjectIds(ids) {
+  return (ids || [])
+    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+}
 
 export const groupRepository = {
   async findById(id) {
@@ -41,6 +49,30 @@ export const groupRepository = {
     return groups.map((g) => g.toJSON());
   },
 
+  async queryGroups({ status, inviteRevoked, q, page = 1, limit = 10 } = {}) {
+    const filter = {};
+    if (status && status !== 'all') {
+      filter.status = status;
+    }
+    if (inviteRevoked === 'true' || inviteRevoked === true) {
+      filter.inviteRevoked = true;
+    } else if (inviteRevoked === 'false' || inviteRevoked === false) {
+      filter.inviteRevoked = false;
+    }
+    if (q && q.trim()) {
+      const regex = new RegExp(escapeRegExp(q.trim()), 'i');
+      filter.$or = [{ courseCode: regex }, { name: regex }];
+    }
+
+    const skip = (page - 1) * limit;
+    const [docs, total] = await Promise.all([
+      StudyGroup.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).exec(),
+      StudyGroup.countDocuments(filter),
+    ]);
+
+    return { items: docs.map((d) => d.toJSON()), total };
+  },
+
   async createGroup(data) {
     const doc = await StudyGroup.create(data);
     return doc.toJSON();
@@ -63,6 +95,16 @@ export const groupRepository = {
 
   async countMembers(groupId) {
     return Membership.countDocuments({ groupId });
+  },
+
+  async countMembersByGroupIds(groupIds) {
+    const objectIds = toObjectIds(groupIds);
+    if (objectIds.length === 0) return new Map();
+    const rows = await Membership.aggregate([
+      { $match: { groupId: { $in: objectIds } } },
+      { $group: { _id: '$groupId', count: { $sum: 1 } } },
+    ]).exec();
+    return new Map(rows.map((r) => [String(r._id), r.count]));
   },
 
   async createMembership(data) {
@@ -99,5 +141,15 @@ export const groupRepository = {
 
   async countActivitiesByGroup(groupId) {
     return ActivityEvent.countDocuments({ groupId });
+  },
+
+  async findGroupIdsWithRecentActivity(groupIds, since, until = new Date()) {
+    const objectIds = toObjectIds(groupIds);
+    if (objectIds.length === 0) return [];
+    const ids = await ActivityEvent.distinct('groupId', {
+      groupId: { $in: objectIds },
+      createdAt: { $gte: since, $lte: until },
+    }).exec();
+    return ids.map((id) => String(id));
   },
 };

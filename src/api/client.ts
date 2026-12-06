@@ -1,5 +1,7 @@
 import {
+  AccountStatus,
   ActivityEvent,
+  AdminGroupSummary,
   AuditEvent,
   ModerationReport,
   PointEvent,
@@ -9,6 +11,7 @@ import {
   TaskItem,
   ThemeMode,
   User,
+  UserRole,
 } from '../types';
 import type { StudyBadge, StudyStreakSummary } from '../utils/gamification';
 
@@ -88,15 +91,65 @@ export interface GamificationSummaryResponse {
   recentPoints: PointEvent[];
 }
 
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
 export interface AdminOverviewResponse {
   metrics: {
     openReportsCount: number;
+    reportsLast7DaysCount: number;
     wasgCount: number;
     studentCount: number;
     auditEventsCount: number;
   };
   reports: ModerationReport[];
   auditEvents: AuditEvent[];
+}
+
+export interface AdminReportsQueryParams {
+  status?: ModerationReport['status'] | 'all';
+  category?: ModerationReport['category'] | 'all';
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface AdminAuditQueryParams {
+  range?: '7d' | '30d' | 'all';
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface AdminUsersQueryParams {
+  status?: AccountStatus | 'all';
+  role?: UserRole | 'all';
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface AdminGroupsQueryParams {
+  status?: 'active' | 'archived' | 'all';
+  inviteRevoked?: 'true' | 'false' | 'all';
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+function buildQueryString(params: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams();
+  for (const [key, val] of Object.entries(params)) {
+    if (val !== undefined && String(val).trim() !== '') {
+      qs.set(key, String(val).trim());
+    }
+  }
+  const encoded = qs.toString();
+  return encoded ? `?${encoded}` : '';
 }
 
 export const api = {
@@ -269,6 +322,55 @@ export const api = {
         body: JSON.stringify(body),
       }),
     getAdminOverview: () => request<AdminOverviewResponse>('/admin/overview'),
+    listReports: (params: AdminReportsQueryParams = {}) =>
+      request<{ reports: ModerationReport[]; pagination: PaginationMeta }>(
+        `/admin/reports${buildQueryString({
+          status: params.status,
+          category: params.category,
+          q: params.q,
+          page: params.page,
+          limit: params.limit,
+        })}`
+      ),
+    listAuditEvents: (params: AdminAuditQueryParams = {}) =>
+      request<{ auditEvents: AuditEvent[]; pagination: PaginationMeta }>(
+        `/admin/audit-events${buildQueryString({
+          range: params.range,
+          q: params.q,
+          page: params.page,
+          limit: params.limit,
+        })}`
+      ),
+    listUsers: (params: AdminUsersQueryParams = {}) =>
+      request<{ users: User[]; pagination: PaginationMeta }>(
+        `/admin/users${buildQueryString({
+          status: params.status,
+          role: params.role,
+          q: params.q,
+          page: params.page,
+          limit: params.limit,
+        })}`
+      ),
+    updateUserStatus: (userId: string, body: { status: 'active' | 'suspended'; reason: string }) =>
+      request<{ user: User; auditEvent: AuditEvent }>(`/admin/users/${userId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    listGroups: (params: AdminGroupsQueryParams = {}) =>
+      request<{ groups: AdminGroupSummary[]; pagination: PaginationMeta }>(
+        `/admin/groups${buildQueryString({
+          status: params.status,
+          inviteRevoked: params.inviteRevoked,
+          q: params.q,
+          page: params.page,
+          limit: params.limit,
+        })}`
+      ),
+    updateGroupInvite: (groupId: string, body: { inviteRevoked: boolean; reason: string }) =>
+      request<{ group: AdminGroupSummary; auditEvent: AuditEvent }>(`/admin/groups/${groupId}/invite`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
     applyAction: (reportId: string, body: { action: string; reason: string }) =>
       request<{ report: ModerationReport; auditEvent: AuditEvent }>(`/admin/reports/${reportId}/action`, {
         method: 'POST',

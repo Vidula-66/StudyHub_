@@ -30,15 +30,17 @@ import {
   StudyBadge,
   StudyStreakSummary,
 } from '../utils/gamification';
+import { formatDisplayDate, formatDisplayDateTime } from '../utils/format';
 
 const THEME_STORAGE_KEY = 'studyhub_theme_v1';
 
-const DEMO_PASSWORDS: Record<string, string> = {
-  'aarav.sharma@campus.edu.in': 'password123',
-  'priya.nair@campus.edu.in': 'password123',
-  'rohan.verma@campus.edu.in': 'password123',
-  'ops@studyhub.edu.in': 'adminpassword',
-};
+const DEMO_STUDENT_PASSWORDS: Record<string, string> = import.meta.env.DEV
+  ? {
+      'aarav.sharma@campus.edu.in': 'password123',
+      'priya.nair@campus.edu.in': 'password123',
+      'rohan.verma@campus.edu.in': 'password123',
+    }
+  : {};
 
 interface ToastMessage {
   id: string;
@@ -54,6 +56,7 @@ interface ActionResult<T = undefined> {
 
 interface AdminMetrics {
   openReportsCount: number;
+  reportsLast7DaysCount: number;
   wasgCount: number;
   studentCount: number;
   auditEventsCount: number;
@@ -66,6 +69,8 @@ interface AppContextValue {
   isOnline: boolean;
   isHydrating: boolean;
   adminMetrics: AdminMetrics | null;
+  adminOverviewLoading: boolean;
+  adminOverviewError: string;
   toasts: ToastMessage[];
   pendingInviteCode: string;
   clearPendingInviteCode: () => void;
@@ -131,7 +136,10 @@ interface AppContextValue {
 
   // Moderation & Admin
   submitReport: (input: { groupId?: string; resourceId?: string; title: string; category: ModerationReport['category'] }) => Promise<ActionResult<ModerationReport>>;
+  refreshAdminOverview: () => Promise<ActionResult>;
   applyModerationAction: (reportId: string, action: string, reason: string) => Promise<ActionResult>;
+  updateAdminUserStatus: (userId: string, status: 'active' | 'suspended', reason: string) => Promise<ActionResult>;
+  updateAdminGroupInvite: (groupId: string, inviteRevoked: boolean, reason: string) => Promise<ActionResult>;
   resetDemoData: () => void;
 }
 
@@ -163,23 +171,6 @@ function createEmptyState(theme: ThemeMode = loadSavedTheme()): AppState {
   };
 }
 
-function formatDisplayDate(value?: string): string {
-  if (!value) {
-    return new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  }
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-}
-
-function formatDisplayDateTime(value?: string): string {
-  const parsed = value ? new Date(value) : new Date();
-  if (Number.isNaN(parsed.getTime())) return value || '';
-  const datePart = parsed.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  const timePart = parsed.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
-  return `${datePart} · ${timePart}`;
-}
-
 function normalizeGroup(g: StudyGroup): StudyGroup {
   return { ...g, createdAt: formatDisplayDate(g.createdAt) };
 }
@@ -203,10 +194,10 @@ function normalizeReport(r: ModerationReport): ModerationReport {
   return { ...r, createdAt: formatDisplayDate(r.createdAt) };
 }
 
-function normalizeAudit(a: AuditEvent & { createdAt?: string }): AuditEvent {
+function normalizeAudit(a: AuditEvent): AuditEvent {
   return {
     ...a,
-    timestamp: a.timestamp || formatDisplayDate(a.createdAt),
+    timestamp: a.timestamp || formatDisplayDateTime(a.createdAt),
   };
 }
 
@@ -268,6 +259,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [state, setState] = useState<AppState>(() => createEmptyState());
   const [gamificationSummary, setGamificationSummary] = useState<GamificationSummaryResponse | null>(null);
   const [adminMetrics, setAdminMetrics] = useState<AdminMetrics | null>(null);
+  const [adminOverviewLoading, setAdminOverviewLoading] = useState<boolean>(false);
+  const [adminOverviewError, setAdminOverviewError] = useState<string>('');
   const [isHydrating, setIsHydrating] = useState<boolean>(() => Boolean(getAuthToken()));
   const [route, setRoute] = useState<AppRoute>(() => parseRouteFromLocation());
   const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
@@ -362,6 +355,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setGamificationSummary(summary);
     setAdminMetrics(adminData ? adminData.metrics : null);
+    setAdminOverviewError('');
     setState((prev) => ({
       ...prev,
       users: Array.from(userMap.values()),
@@ -482,14 +476,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (email: string, password: string): Promise<ActionResult<User>> => {
       try {
         const normalized = email.trim().toLowerCase();
-        const effectivePassword =
-          password === '••••••••••••' && normalized === 'aarav.sharma@campus.edu.in'
-            ? 'password123'
-            : password;
-
         const { token, user } = await api.auth.login({
           email: normalized,
-          password: effectivePassword,
+          password,
         });
         setAuthToken(token);
         await hydrateWorkspace(user);
@@ -535,6 +524,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthToken(null);
       setGamificationSummary(null);
       setAdminMetrics(null);
+      setAdminOverviewError('');
       setState((prev) => createEmptyState(prev.theme));
       navigate({ name: 'landing' });
       pushToast('Signed out cleanly', 'info');
@@ -543,8 +533,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const switchDemoAccount = useCallback(
     async (email: string): Promise<ActionResult<User>> => {
+      if (!import.meta.env.DEV) {
+        return { ok: false, error: 'Demo account switching is disabled in production.' };
+      }
       const normalized = email.trim().toLowerCase();
-      const demoPassword = DEMO_PASSWORDS[normalized];
+      const demoPassword = DEMO_STUDENT_PASSWORDS[normalized];
       if (!demoPassword) {
         return { ok: false, error: 'Demo account credentials not configured.' };
       }
@@ -595,6 +588,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthToken(null);
       setGamificationSummary(null);
       setAdminMetrics(null);
+      setAdminOverviewError('');
       setState((prev) => createEmptyState(prev.theme));
       navigate({ name: 'landing' });
       pushToast('Account deletion request recorded', 'info');
@@ -1049,6 +1043,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentUser, hydrateWorkspace, pushToast]
   );
 
+  const refreshAdminOverview = useCallback(async (): Promise<ActionResult> => {
+    if (!currentUser || currentUser.role !== 'admin') {
+      return { ok: false, error: 'Admin authorization required.' };
+    }
+    setAdminOverviewLoading(true);
+    setAdminOverviewError('');
+    try {
+      const adminData = await api.moderation.getAdminOverview();
+      setAdminMetrics(adminData.metrics);
+      setState((prev) => ({
+        ...prev,
+        reports: adminData.reports.map(normalizeReport),
+        auditEvents: adminData.auditEvents.map(normalizeAudit),
+      }));
+      return { ok: true };
+    } catch (err) {
+      const msg = toErrorMessage(err, 'Could not refresh admin overview.');
+      setAdminOverviewError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setAdminOverviewLoading(false);
+    }
+  }, [currentUser]);
+
   const applyModerationAction = useCallback(
     async (reportId: string, action: string, reason: string): Promise<ActionResult> => {
       if (!currentUser || currentUser.role !== 'admin') {
@@ -1056,20 +1074,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       try {
         const { report } = await api.moderation.applyAction(reportId, { action, reason });
-        await hydrateWorkspace(currentUser);
+        await refreshAdminOverview();
         pushToast(`Recorded "${action}" on ${report.code || reportId}`);
         return { ok: true };
       } catch (err) {
         return { ok: false, error: toErrorMessage(err, 'Could not apply moderation action.') };
       }
     },
-    [currentUser, hydrateWorkspace, pushToast]
+    [currentUser, refreshAdminOverview, pushToast]
+  );
+
+  const updateAdminUserStatus = useCallback(
+    async (userId: string, status: 'active' | 'suspended', reason: string): Promise<ActionResult> => {
+      if (!currentUser || currentUser.role !== 'admin') {
+        return { ok: false, error: 'Admin authorization required.' };
+      }
+      try {
+        const { user } = await api.moderation.updateUserStatus(userId, { status, reason });
+        await refreshAdminOverview();
+        pushToast(`Updated ${user.email} to ${user.status}`);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not update user status.') };
+      }
+    },
+    [currentUser, refreshAdminOverview, pushToast]
+  );
+
+  const updateAdminGroupInvite = useCallback(
+    async (groupId: string, inviteRevoked: boolean, reason: string): Promise<ActionResult> => {
+      if (!currentUser || currentUser.role !== 'admin') {
+        return { ok: false, error: 'Admin authorization required.' };
+      }
+      try {
+        const { group } = await api.moderation.updateGroupInvite(groupId, { inviteRevoked, reason });
+        await refreshAdminOverview();
+        pushToast(
+          inviteRevoked
+            ? `Revoked invite for ${group.courseCode}`
+            : `Restored invite for ${group.courseCode}`
+        );
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: toErrorMessage(err, 'Could not update group invite state.') };
+      }
+    },
+    [currentUser, refreshAdminOverview, pushToast]
   );
 
   const resetDemoData = useCallback(() => {
     setAuthToken(null);
     setGamificationSummary(null);
     setAdminMetrics(null);
+    setAdminOverviewError('');
     setState((prev) => createEmptyState(prev.theme));
     navigate({ name: 'landing' });
     pushToast('Session cleared. Sign in to reload workspace.', 'info');
@@ -1082,6 +1139,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isOnline,
     isHydrating,
     adminMetrics,
+    adminOverviewLoading,
+    adminOverviewError,
     toasts,
     pendingInviteCode,
     clearPendingInviteCode,
@@ -1121,7 +1180,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deleteResource,
     downloadResource,
     submitReport,
+    refreshAdminOverview,
     applyModerationAction,
+    updateAdminUserStatus,
+    updateAdminGroupInvite,
     resetDemoData,
   };
 

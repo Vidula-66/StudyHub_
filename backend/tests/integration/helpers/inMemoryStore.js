@@ -22,6 +22,13 @@ function newObjectId() {
   return crypto.randomBytes(12).toString('hex');
 }
 
+function isWithinWindow(value, since, until) {
+  if (!value) return false;
+  const ms = new Date(value).getTime();
+  if (Number.isNaN(ms)) return false;
+  return ms >= since.getTime() && ms <= until.getTime();
+}
+
 export function createInMemoryAppDeps() {
   const users = new Map();
   const groups = new Map();
@@ -57,6 +64,25 @@ export function createInMemoryAppDeps() {
         .map((id) => users.get(String(id)))
         .filter(Boolean)
         .map(({ passwordHash: _pw, ...safe }) => safe);
+    },
+    async queryUsers({ status, role, q, page = 1, limit = 10 } = {}) {
+      const needle = String(q || '').trim().toLowerCase();
+      const filtered = Array.from(users.values())
+        .filter((u) => {
+          if (status && status !== 'all' && u.status !== status) return false;
+          if (role && role !== 'all' && u.role !== role) return false;
+          if (needle) {
+            return (
+              (u.name || '').toLowerCase().includes(needle) ||
+              (u.email || '').toLowerCase().includes(needle)
+            );
+          }
+          return true;
+        })
+        .reverse()
+        .map(({ passwordHash: _pw, ...safe }) => ({ ...safe }));
+      const skip = (page - 1) * limit;
+      return { items: filtered.slice(skip, skip + limit), total: filtered.length };
     },
     async create(data) {
       const id = newObjectId();
@@ -106,6 +132,29 @@ export function createInMemoryAppDeps() {
     async listAllActive() {
       return Array.from(groups.values()).filter((g) => g.status === 'active');
     },
+    async queryGroups({ status, inviteRevoked, q, page = 1, limit = 10 } = {}) {
+      const needle = String(q || '').trim().toLowerCase();
+      const filtered = Array.from(groups.values())
+        .filter((g) => {
+          if (status && status !== 'all' && g.status !== status) return false;
+          if (inviteRevoked === 'true' || inviteRevoked === true) {
+            if (!g.inviteRevoked) return false;
+          } else if (inviteRevoked === 'false' || inviteRevoked === false) {
+            if (g.inviteRevoked) return false;
+          }
+          if (needle) {
+            return (
+              (g.courseCode || '').toLowerCase().includes(needle) ||
+              (g.name || '').toLowerCase().includes(needle)
+            );
+          }
+          return true;
+        })
+        .reverse()
+        .map((g) => ({ ...g }));
+      const skip = (page - 1) * limit;
+      return { items: filtered.slice(skip, skip + limit), total: filtered.length };
+    },
     async createGroup(data) {
       const id = newObjectId();
       const doc = { id, ...data, createdAt: new Date().toISOString() };
@@ -127,6 +176,16 @@ export function createInMemoryAppDeps() {
     },
     async countMembers(groupId) {
       return memberships.filter((m) => m.groupId === String(groupId)).length;
+    },
+    async countMembersByGroupIds(groupIds) {
+      const counts = new Map();
+      const target = new Set((groupIds || []).map(String));
+      for (const m of memberships) {
+        if (target.has(String(m.groupId))) {
+          counts.set(String(m.groupId), (counts.get(String(m.groupId)) || 0) + 1);
+        }
+      }
+      return counts;
     },
     async createMembership(data) {
       const doc = { id: newObjectId(), joinedAt: new Date().toISOString(), ...data };
@@ -158,6 +217,16 @@ export function createInMemoryAppDeps() {
     async countActivitiesByGroup(groupId) {
       return activities.filter((a) => a.groupId === String(groupId)).length;
     },
+    async findGroupIdsWithRecentActivity(groupIds, since, until = new Date()) {
+      const target = new Set((groupIds || []).map(String));
+      const matched = new Set();
+      for (const a of activities) {
+        if (target.has(String(a.groupId)) && isWithinWindow(a.createdAt, since, until)) {
+          matched.add(String(a.groupId));
+        }
+      }
+      return Array.from(matched);
+    },
   };
 
   const tasksRepo = {
@@ -186,16 +255,30 @@ export function createInMemoryAppDeps() {
     async countByGroup(groupId) {
       return Array.from(tasks.values()).filter((t) => t.groupId === String(groupId)).length;
     },
+    async findGroupIdsWithRecentActivity(groupIds, since, until = new Date()) {
+      const target = new Set((groupIds || []).map(String));
+      const matched = new Set();
+      for (const t of tasks.values()) {
+        if (
+          target.has(String(t.groupId)) &&
+          (isWithinWindow(t.updatedAt, since, until) || isWithinWindow(t.createdAt, since, until))
+        ) {
+          matched.add(String(t.groupId));
+        }
+      }
+      return Array.from(matched);
+    },
     async create(data) {
       const id = newObjectId();
-      const doc = { id, ...data, createdAt: new Date().toISOString() };
+      const nowIso = new Date().toISOString();
+      const doc = { id, ...data, createdAt: nowIso, updatedAt: nowIso };
       tasks.set(id, doc);
       return { ...doc };
     },
     async updateById(id, patch) {
       const t = tasks.get(String(id));
       if (!t) return null;
-      const next = { ...t, ...patch };
+      const next = { ...t, ...patch, updatedAt: new Date().toISOString() };
       tasks.set(String(id), next);
       return { ...next };
     },
@@ -237,6 +320,16 @@ export function createInMemoryAppDeps() {
     },
     async countByGroup(groupId) {
       return Array.from(resources.values()).filter((r) => r.groupId === String(groupId)).length;
+    },
+    async findGroupIdsWithRecentActivity(groupIds, since, until = new Date()) {
+      const target = new Set((groupIds || []).map(String));
+      const matched = new Set();
+      for (const r of resources.values()) {
+        if (target.has(String(r.groupId)) && isWithinWindow(r.createdAt, since, until)) {
+          matched.add(String(r.groupId));
+        }
+      }
+      return Array.from(matched);
     },
     async create(data) {
       const id = newObjectId();
@@ -325,12 +418,37 @@ export function createInMemoryAppDeps() {
     async countReports() {
       return reports.size;
     },
+    async countOpenReports() {
+      return Array.from(reports.values()).filter((r) => r.status === 'open').length;
+    },
+    async countReportsSince(since, until = new Date()) {
+      return Array.from(reports.values()).filter((r) => isWithinWindow(r.createdAt, since, until)).length;
+    },
     async findReportById(id) {
       const r = reports.get(String(id));
       return r ? { ...r } : null;
     },
     async listReports({ status } = {}) {
-      return Array.from(reports.values()).filter((r) => (!status ? true : r.status === status));
+      return Array.from(reports.values()).filter((r) => (!status || status === 'all' ? true : r.status === status));
+    },
+    async queryReports({ status, category, q, page = 1, limit = 10 } = {}) {
+      const needle = String(q || '').trim().toLowerCase();
+      const filtered = Array.from(reports.values())
+        .filter((r) => {
+          if (status && status !== 'all' && r.status !== status) return false;
+          if (category && category !== 'all' && r.category !== category) return false;
+          if (needle) {
+            return (
+              (r.code || '').toLowerCase().includes(needle) ||
+              (r.title || '').toLowerCase().includes(needle) ||
+              (r.reporterName || '').toLowerCase().includes(needle)
+            );
+          }
+          return true;
+        })
+        .reverse();
+      const skip = (page - 1) * limit;
+      return { items: filtered.slice(skip, skip + limit).map((r) => ({ ...r })), total: filtered.length };
     },
     async updateReportStatus(id, status) {
       const r = reports.get(String(id));
@@ -345,6 +463,28 @@ export function createInMemoryAppDeps() {
     },
     async listAuditEvents(limit = 100) {
       return audits.slice(0, limit);
+    },
+    async queryAuditEvents({ since, until, q, page = 1, limit = 10 } = {}) {
+      const needle = String(q || '').trim().toLowerCase();
+      const filtered = audits.filter((a) => {
+        if (since instanceof Date && until instanceof Date && !isWithinWindow(a.createdAt, since, until)) {
+          return false;
+        }
+        if (needle) {
+          return (
+            (a.actorLabel || '').toLowerCase().includes(needle) ||
+            (a.action || '').toLowerCase().includes(needle) ||
+            (a.target || '').toLowerCase().includes(needle) ||
+            (a.reason || '').toLowerCase().includes(needle)
+          );
+        }
+        return true;
+      });
+      const skip = (page - 1) * limit;
+      return { items: filtered.slice(skip, skip + limit).map((a) => ({ ...a })), total: filtered.length };
+    },
+    async countAuditEventsSince(since, until = new Date()) {
+      return audits.filter((a) => isWithinWindow(a.createdAt, since, until)).length;
     },
   };
 

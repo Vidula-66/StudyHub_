@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { escapeRegExp } from '../middlewares/validate.js';
 import { Resource } from '../models/Resource.js';
 
@@ -28,6 +29,18 @@ export const resourceRepository = {
 
   async countByGroup(groupId) {
     return Resource.countDocuments({ groupId });
+  },
+
+  async findGroupIdsWithRecentActivity(groupIds, since, until = new Date()) {
+    const objectIds = (groupIds || [])
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+    if (objectIds.length === 0) return [];
+    const ids = await Resource.distinct('groupId', {
+      groupId: { $in: objectIds },
+      createdAt: { $gte: since, $lte: until },
+    }).exec();
+    return ids.map((id) => String(id));
   },
 
   async create(data) {

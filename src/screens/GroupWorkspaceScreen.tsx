@@ -66,8 +66,11 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
 
   // Report Modal
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportingResource, setReportingResource] = useState<ResourceItem | null>(null);
   const [reportTitle, setReportTitle] = useState('');
   const [reportCategory, setReportCategory] = useState<ModerationReport['category']>('broken_link');
+  const [reportError, setReportError] = useState('');
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
 
   const group = state.groups.find((g) => g.id === groupId && g.status === 'active');
   const userGroups = getUserGroups();
@@ -179,17 +182,33 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
     setActiveTab('resources');
   };
 
+  const openReportModal = (resource: ResourceItem | null = null) => {
+    setReportingResource(resource);
+    setReportTitle('');
+    setReportCategory(resource ? 'broken_link' : 'unauthorized_invite');
+    setReportError('');
+    setReportModalOpen(true);
+  };
+
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingReport) return;
+    setReportError('');
+    setIsSubmittingReport(true);
     const res = await submitReport({
       groupId,
+      resourceId: reportingResource?.id,
       title: reportTitle,
       category: reportCategory,
     });
-    if (res.ok) {
-      setReportTitle('');
-      setReportModalOpen(false);
+    setIsSubmittingReport(false);
+    if (!res.ok) {
+      setReportError(res.error || 'Could not submit report.');
+      return;
     }
+    setReportTitle('');
+    setReportingResource(null);
+    setReportModalOpen(false);
   };
 
   return (
@@ -275,7 +294,7 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
 
             <button
               type="button"
-              onClick={() => setReportModalOpen(true)}
+              onClick={() => openReportModal(null)}
               aria-label="Report an issue in this group"
               className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:text-light-error dark:hover:text-dark-error transition-colors cursor-pointer"
             >
@@ -505,13 +524,23 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
                               </span>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setViewingResource(res)}
-                            className="px-gutter-md py-1.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-primary dark:text-dark-primary font-label text-label-md hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors shrink-0 cursor-pointer"
-                          >
-                            Open
-                          </button>
+                          <div className="flex items-center gap-gutter-sm shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openReportModal(res)}
+                              aria-label={`Report ${res.title}`}
+                              className="w-8 h-8 rounded-full text-light-outline hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <Flag className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setViewingResource(res)}
+                              className="px-gutter-md py-1.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-primary dark:text-dark-primary font-label text-label-md hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors cursor-pointer"
+                            >
+                              Open
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -893,6 +922,18 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
               </div>
             )}
             <div className="flex items-center justify-end gap-gutter-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = viewingResource;
+                  setViewingResource(null);
+                  openReportModal(target);
+                }}
+                className="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-light-error dark:text-dark-error font-label text-label-md hover:bg-light-error-container/30 cursor-pointer"
+              >
+                <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Report</span>
+              </button>
               {!viewingResource.unavailable && viewingResource.urlOrRef.startsWith('http') && (
                 <a
                   href={viewingResource.urlOrRef}
@@ -926,13 +967,24 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
       </Modal>
 
       {/* Report Issue Modal (Feeds Admin Console) */}
-      <Modal open={reportModalOpen} onClose={() => setReportModalOpen(false)} titleId="ws-report-title">
+      <Modal
+        open={reportModalOpen}
+        onClose={() => {
+          if (isSubmittingReport) return;
+          setReportModalOpen(false);
+          setReportingResource(null);
+          setReportError('');
+        }}
+        titleId="ws-report-title"
+      >
         <form onSubmit={handleReportSubmit} className="flex flex-col gap-gutter-md">
           <h3 id="ws-report-title" className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">
-            Report group issue
+            {reportingResource ? 'Report resource' : 'Report group issue'}
           </h3>
           <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Flag broken spam links, unauthorized invite sharing, or abusive content for pilot moderators.
+            {reportingResource
+              ? `Flagging "${reportingResource.title}" for pilot moderators.`
+              : 'Flag broken spam links, unauthorized invite sharing, or abusive content for pilot moderators.'}
           </p>
           <label className="flex flex-col gap-1.5">
             <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Category</span>
@@ -954,25 +1006,45 @@ export const GroupWorkspaceScreen: React.FC<{ groupId: string }> = ({ groupId })
             <input
               type="text"
               required
+              minLength={3}
+              maxLength={200}
               value={reportTitle}
               onChange={(e) => setReportTitle(e.target.value)}
-              placeholder={`e.g. Unauthorized invite sharing in "${group.name}"`}
+              placeholder={
+                reportingResource
+                  ? `e.g. Broken or inappropriate content in "${reportingResource.title}"`
+                  : `e.g. Unauthorized invite sharing in "${group.name}"`
+              }
               className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3.5 py-2.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
             />
           </label>
+          {reportError && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-md bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-body text-body-sm"
+            >
+              {reportError}
+            </div>
+          )}
           <div className="flex items-center justify-end gap-gutter-sm">
             <button
               type="button"
-              onClick={() => setReportModalOpen(false)}
-              className="px-gutter-md py-2 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-lg cursor-pointer"
+              disabled={isSubmittingReport}
+              onClick={() => {
+                setReportModalOpen(false);
+                setReportingResource(null);
+                setReportError('');
+              }}
+              className="px-gutter-md py-2 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-lg cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-gutter-lg py-2 rounded-full bg-light-error dark:bg-dark-error text-light-on-error dark:text-dark-on-error font-label text-label-lg cursor-pointer"
+              disabled={isSubmittingReport}
+              className="px-gutter-lg py-2 rounded-full bg-light-error dark:bg-dark-error text-light-on-error dark:text-dark-on-error font-label text-label-lg cursor-pointer disabled:opacity-60"
             >
-              Submit report
+              {isSubmittingReport ? 'Submitting...' : 'Submit report'}
             </button>
           </div>
         </form>

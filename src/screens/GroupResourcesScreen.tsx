@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ExternalLink,
+  Flag,
   Pencil,
   Plus,
   Search,
@@ -12,7 +13,7 @@ import { AccessDeniedState, AuthShell, GroupSubNav } from '../components/Layout'
 import { SafeImage } from '../components/MediaImage';
 import { Modal } from '../components/Modal';
 import { useApp } from '../context/AppContext';
-import { ResourceItem, ResourceType } from '../types';
+import { ModerationReport, ResourceItem, ResourceType } from '../types';
 import { DEFAULT_RESOURCE_THUMB, getResourceThumbnail } from '../utils/media';
 
 export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId }) => {
@@ -26,6 +27,7 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
     updateResource,
     deleteResource,
     downloadResource,
+    submitReport,
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -51,6 +53,13 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
 
   // Delete Confirmation Modal
   const [deletingRes, setDeletingRes] = useState<ResourceItem | null>(null);
+
+  // Report Resource Modal
+  const [reportingRes, setReportingRes] = useState<ResourceItem | null>(null);
+  const [reportTitle, setReportTitle] = useState('');
+  const [reportCategory, setReportCategory] = useState<ModerationReport['category']>('broken_link');
+  const [reportError, setReportError] = useState('');
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
 
   const group = state.groups.find((g) => g.id === groupId && g.status === 'active');
 
@@ -150,6 +159,33 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
     if (!deletingRes) return;
     deleteResource(deletingRes.id);
     setDeletingRes(null);
+  };
+
+  const handleOpenReport = (res: ResourceItem) => {
+    setReportingRes(res);
+    setReportTitle('');
+    setReportCategory('broken_link');
+    setReportError('');
+  };
+
+  const handleReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportingRes || isSubmittingReport) return;
+    setReportError('');
+    setIsSubmittingReport(true);
+    const res = await submitReport({
+      groupId,
+      resourceId: reportingRes.id,
+      title: reportTitle,
+      category: reportCategory,
+    });
+    setIsSubmittingReport(false);
+    if (!res.ok) {
+      setReportError(res.error || 'Could not submit report.');
+      return;
+    }
+    setReportTitle('');
+    setReportingRes(null);
   };
 
   return (
@@ -281,6 +317,14 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
                     </div>
                   </div>
                   <div className="flex items-center gap-gutter-sm shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenReport(res)}
+                      aria-label={`Report ${res.title}`}
+                      className="w-8 h-8 rounded-full text-light-outline hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/40 inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Flag className="w-4 h-4" aria-hidden="true" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => setViewingRes(res)}
@@ -422,6 +466,18 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
               </div>
             )}
             <div className="flex items-center justify-end gap-gutter-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = viewingRes;
+                  setViewingRes(null);
+                  handleOpenReport(target);
+                }}
+                className="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-light-error dark:text-dark-error font-label text-label-md hover:bg-light-error-container/30 cursor-pointer"
+              >
+                <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Report</span>
+              </button>
               {!viewingRes.unavailable && viewingRes.urlOrRef.startsWith('http') && (
                 <a
                   href={viewingRes.urlOrRef}
@@ -531,6 +587,81 @@ export const GroupResourcesScreen: React.FC<{ groupId: string }> = ({ groupId })
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Report Resource Modal */}
+      <Modal
+        open={!!reportingRes}
+        onClose={() => {
+          if (isSubmittingReport) return;
+          setReportingRes(null);
+          setReportError('');
+        }}
+        titleId="res-report-title"
+      >
+        <form onSubmit={handleReportSubmit} className="flex flex-col gap-gutter-md">
+          <h3 id="res-report-title" className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">
+            Report resource
+          </h3>
+          <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Flagging &ldquo;{reportingRes?.title}&rdquo; for pilot moderators.
+          </p>
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Category</span>
+            <select
+              value={reportCategory}
+              onChange={(e) => setReportCategory(e.target.value as ModerationReport['category'])}
+              className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3 py-2.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+            >
+              <option value="broken_link">Broken or spam resource link</option>
+              <option value="inappropriate_content">Inappropriate content</option>
+              <option value="other">Other issue</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">
+              Issue summary
+            </span>
+            <input
+              type="text"
+              required
+              minLength={3}
+              maxLength={200}
+              value={reportTitle}
+              onChange={(e) => setReportTitle(e.target.value)}
+              placeholder={`e.g. Broken link or inappropriate content in "${reportingRes?.title ?? ''}"`}
+              className="w-full rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container px-3.5 py-2.5 font-body text-body-md text-light-on-surface dark:text-dark-on-surface"
+            />
+          </label>
+          {reportError && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-md bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container font-body text-body-sm"
+            >
+              {reportError}
+            </div>
+          )}
+          <div className="flex items-center justify-end gap-gutter-sm">
+            <button
+              type="button"
+              disabled={isSubmittingReport}
+              onClick={() => {
+                setReportingRes(null);
+                setReportError('');
+              }}
+              className="px-gutter-md py-2 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-lg cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmittingReport}
+              className="px-gutter-lg py-2 rounded-full bg-light-error dark:bg-dark-error text-light-on-error dark:text-dark-on-error font-label text-label-lg cursor-pointer disabled:opacity-60"
+            >
+              {isSubmittingReport ? 'Submitting...' : 'Submit report'}
+            </button>
+          </div>
+        </form>
       </Modal>
     </AuthShell>
   );

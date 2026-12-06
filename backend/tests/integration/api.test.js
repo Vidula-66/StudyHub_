@@ -261,6 +261,9 @@ describe('StudyHub REST API Integration', () => {
     assert.ok(acts.data.data.activities.length >= 4);
 
     // 7. Reports & Admin Moderation
+    const unauthOverview = await api('/admin/overview');
+    assert.equal(unauthOverview.status, 401);
+
     const studentOverview = await api('/admin/overview', { token: tokenA });
     assert.equal(studentOverview.status, 403);
 
@@ -277,10 +280,20 @@ describe('StudyHub REST API Integration', () => {
     assert.equal(submitRep.status, 201);
     const reportId = submitRep.data.data.report.id;
 
+    const studentModAction = await api(`/admin/reports/${reportId}/action`, {
+      method: 'POST',
+      token: tokenA,
+      body: { action: 'Dismiss', reason: 'Attempt by student' },
+    });
+    assert.equal(studentModAction.status, 403);
+
     const overview = await api('/admin/overview', { token: tokenAdmin });
     assert.equal(overview.status, 200);
     assert.equal(overview.data.data.metrics.wasgCount, 1);
     assert.equal(overview.data.data.metrics.openReportsCount, 1);
+    assert.equal(overview.data.data.metrics.reportsLast7DaysCount, 1);
+    assert.equal(overview.data.data.metrics.studentCount, 2);
+    assert.equal(overview.data.data.metrics.auditEventsCount, 0);
 
     const badAction = await api(`/admin/reports/${reportId}/action`, {
       method: 'POST',
@@ -300,5 +313,277 @@ describe('StudyHub REST API Integration', () => {
     // Removed resource is no longer downloadable
     const dlAfterDelete = await api(`/groups/${group.id}/resources/${uploadedId}/download`, { token: tokenA });
     assert.equal(dlAfterDelete.status, 404);
+
+    // Reporting a missing resource or mismatched group fails cleanly
+    const missingResReport = await api('/reports', {
+      method: 'POST',
+      token: tokenB,
+      body: {
+        groupId: group.id,
+        resourceId: uploadedId,
+        title: 'Already deleted resource',
+        category: 'broken_link',
+      },
+    });
+    assert.equal(missingResReport.status, 404);
+
+    // Group report without resourceId rejects Remove resource (400) and supports Revoke invite
+    const inviteReportRes = await api('/reports', {
+      method: 'POST',
+      token: tokenA,
+      body: {
+        groupId: group.id,
+        title: 'Leaked invite link',
+        category: 'unauthorized_invite',
+      },
+    });
+    assert.equal(inviteReportRes.status, 201);
+    const inviteReportId = inviteReportRes.data.data.report.id;
+
+    const badRemoveWithoutRes = await api(`/admin/reports/${inviteReportId}/action`, {
+      method: 'POST',
+      token: tokenAdmin,
+      body: { action: 'Remove resource', reason: 'Missing resourceId should fail' },
+    });
+    assert.equal(badRemoveWithoutRes.status, 400);
+
+    const revokeRes = await api(`/admin/reports/${inviteReportId}/action`, {
+      method: 'POST',
+      token: tokenAdmin,
+      body: { action: 'Revoke invite', reason: 'Confirmed leaked invite code' },
+    });
+    assert.equal(revokeRes.status, 200);
+    assert.equal(revokeRes.data.data.report.status, 'resolved');
+
+    // Repeat moderation action on resolved report -> 409
+    const repeatAction = await api(`/admin/reports/${inviteReportId}/action`, {
+      method: 'POST',
+      token: tokenAdmin,
+      body: { action: 'Dismiss', reason: 'Duplicate action' },
+    });
+    assert.equal(repeatAction.status, 409);
+
+    // Revoked invite blocks new joins
+    const joinBlocked = await api('/groups/join', {
+      method: 'POST',
+      token: regAdmin.data.data.token,
+      body: { inviteCode: group.inviteCode },
+    });
+    assert.equal(joinBlocked.status, 403);
+
+    // Post-moderation admin overview metrics reflect resolved reports and new audit events
+    const overviewAfter = await api('/admin/overview', { token: tokenAdmin });
+    assert.equal(overviewAfter.status, 200);
+    assert.equal(overviewAfter.data.data.metrics.openReportsCount, 0);
+    assert.equal(overviewAfter.data.data.metrics.reportsLast7DaysCount, 2);
+    assert.equal(overviewAfter.data.data.metrics.auditEventsCount, 2);
+    assert.equal(overviewAfter.data.data.metrics.wasgCount, 1);
+    assert.equal(overviewAfter.data.data.metrics.studentCount, 2);
+
+    // Filtered & paginated admin reports and audit-events endpoints
+    const studentReportsDenied = await api('/admin/reports', { token: tokenA });
+    assert.equal(studentReportsDenied.status, 403);
+
+    const invalidReportsQuery = await api('/admin/reports?status=unknown&page=0', { token: tokenAdmin });
+    assert.equal(invalidReportsQuery.status, 422);
+
+    const resolvedReportsPage1 = await api('/admin/reports?status=resolved&page=1&limit=1', { token: tokenAdmin });
+    assert.equal(resolvedReportsPage1.status, 200);
+    assert.equal(resolvedReportsPage1.data.data.reports.length, 1);
+    assert.deepEqual(resolvedReportsPage1.data.data.pagination, {
+      page: 1,
+      limit: 1,
+      total: 2,
+      totalPages: 2,
+    });
+
+    const inviteCategorySearch = await api(
+      '/admin/reports?status=resolved&category=unauthorized_invite&q=Leaked',
+      { token: tokenAdmin }
+    );
+    assert.equal(inviteCategorySearch.status, 200);
+    assert.equal(inviteCategorySearch.data.data.reports.length, 1);
+    assert.equal(inviteCategorySearch.data.data.reports[0].id, inviteReportId);
+
+    const invalidAuditQuery = await api('/admin/audit-events?range=1y', { token: tokenAdmin });
+    assert.equal(invalidAuditQuery.status, 422);
+
+    const auditPage2 = await api('/admin/audit-events?range=7d&page=2&limit=1', { token: tokenAdmin });
+    assert.equal(auditPage2.status, 200);
+    assert.equal(auditPage2.data.data.auditEvents.length, 1);
+    assert.deepEqual(auditPage2.data.data.pagination, {
+      page: 2,
+      limit: 1,
+      total: 2,
+      totalPages: 2,
+    });
+
+    // Regex metacharacters in search query are escaped safely
+    const auditRegexSearch = await api(
+      `/admin/audit-events?range=all&q=${encodeURIComponent('(ops@studyhub.edu.in)')}`,
+      { token: tokenAdmin }
+    );
+    assert.equal(auditRegexSearch.status, 200);
+    assert.equal(auditRegexSearch.data.data.auditEvents.length, 2);
+
+    // 8. Admin User Management (list, filter, search, paginate, suspend/reactivate, restore pending_deletion)
+    const studentUsersDenied = await api('/admin/users', { token: tokenA });
+    assert.equal(studentUsersDenied.status, 403);
+
+    const studentSuspendDenied = await api(`/admin/users/${userB.id}/status`, {
+      method: 'PATCH',
+      token: tokenA,
+      body: { status: 'suspended', reason: 'Unauthorized attempt' },
+    });
+    assert.equal(studentSuspendDenied.status, 403);
+
+    const invalidUsersQuery = await api('/admin/users?status=bogus&page=0', { token: tokenAdmin });
+    assert.equal(invalidUsersQuery.status, 422);
+
+    const adminUsersList = await api('/admin/users?role=student&page=1&limit=1', { token: tokenAdmin });
+    assert.equal(adminUsersList.status, 200);
+    assert.equal(adminUsersList.data.data.users.length, 1);
+    assert.equal('passwordHash' in adminUsersList.data.data.users[0], false);
+    assert.deepEqual(adminUsersList.data.data.pagination, {
+      page: 1,
+      limit: 1,
+      total: 2,
+      totalPages: 2,
+    });
+
+    const invalidStatusBody = await api(`/admin/users/${userB.id}/status`, {
+      method: 'PATCH',
+      token: tokenAdmin,
+      body: { status: 'pending_deletion', reason: 'x' },
+    });
+    assert.equal(invalidStatusBody.status, 422);
+
+    // Suspend userB -> existing JWT and login immediately return 403
+    const suspendB = await api(`/admin/users/${userB.id}/status`, {
+      method: 'PATCH',
+      token: tokenAdmin,
+      body: { status: 'suspended', reason: 'Temporary pilot suspension' },
+    });
+    assert.equal(suspendB.status, 200);
+    assert.equal(suspendB.data.data.user.status, 'suspended');
+
+    const meWhileSuspended = await api('/auth/me', { token: tokenB });
+    assert.equal(meWhileSuspended.status, 403);
+
+    const loginWhileSuspended = await api('/auth/login', {
+      method: 'POST',
+      body: { email: 'priya@campus.edu.in', password: 'password123' },
+    });
+    assert.equal(loginWhileSuspended.status, 403);
+
+    // Reactivate userB -> access restored
+    const reactivateB = await api(`/admin/users/${userB.id}/status`, {
+      method: 'PATCH',
+      token: tokenAdmin,
+      body: { status: 'active', reason: 'Suspension lifted after review' },
+    });
+    assert.equal(reactivateB.status, 200);
+    assert.equal(reactivateB.data.data.user.status, 'active');
+
+    const meAfterReactivate = await api('/auth/me', { token: tokenB });
+    assert.equal(meAfterReactivate.status, 200);
+
+    // Student B requests deletion -> appears under pending_deletion -> admin restores account
+    const reqDelB = await api('/users/me/deletion-request', { method: 'POST', token: tokenB });
+    assert.equal(reqDelB.status, 200);
+
+    const pendingList = await api('/admin/users?status=pending_deletion&q=priya', { token: tokenAdmin });
+    assert.equal(pendingList.status, 200);
+    assert.equal(pendingList.data.data.users.length, 1);
+    assert.equal(pendingList.data.data.users[0].id, userB.id);
+
+    const restoreB = await api(`/admin/users/${userB.id}/status`, {
+      method: 'PATCH',
+      token: tokenAdmin,
+      body: { status: 'active', reason: 'Restored upon student request' },
+    });
+    assert.equal(restoreB.status, 200);
+    assert.equal(restoreB.data.data.user.status, 'active');
+
+    const meAfterRestore = await api('/auth/me', { token: tokenB });
+    assert.equal(meAfterRestore.status, 200);
+
+    // 9. Admin Group Management (metadata-only list, filter/search/paginate, revoke & restore invite)
+    const studentGroupsDenied = await api('/admin/groups', { token: tokenA });
+    assert.equal(studentGroupsDenied.status, 403);
+
+    const studentInviteDenied = await api(`/admin/groups/${group.id}/invite`, {
+      method: 'PATCH',
+      token: tokenA,
+      body: { inviteRevoked: false, reason: 'Student attempt' },
+    });
+    assert.equal(studentInviteDenied.status, 403);
+
+    const invalidGroupsQuery = await api('/admin/groups?status=deleted&inviteRevoked=maybe', { token: tokenAdmin });
+    assert.equal(invalidGroupsQuery.status, 422);
+
+    const invalidInviteBody = await api(`/admin/groups/${group.id}/invite`, {
+      method: 'PATCH',
+      token: tokenAdmin,
+      body: { inviteRevoked: 'no', reason: 'x' },
+    });
+    assert.equal(invalidInviteBody.status, 422);
+
+    const adminGroupsRes = await api('/admin/groups?status=active&inviteRevoked=true&q=CS301&page=1&limit=5', {
+      token: tokenAdmin,
+    });
+    assert.equal(adminGroupsRes.status, 200);
+    assert.equal(adminGroupsRes.data.data.groups.length, 1);
+    const groupSummary = adminGroupsRes.data.data.groups[0];
+    assert.equal(groupSummary.id, group.id);
+    assert.equal(groupSummary.inviteRevoked, true);
+    assert.equal('inviteCode' in groupSummary, false);
+    assert.equal('description' in groupSummary, false);
+    assert.equal('ownerId' in groupSummary, false);
+
+    // Restore invite via admin group endpoint -> join succeeds again
+    const restoreInviteRes = await api(`/admin/groups/${group.id}/invite`, {
+      method: 'PATCH',
+      token: tokenAdmin,
+      body: { inviteRevoked: false, reason: 'Verified with group owner' },
+    });
+    assert.equal(restoreInviteRes.status, 200);
+    assert.equal(restoreInviteRes.data.data.group.inviteRevoked, false);
+
+    const regC = await api('/auth/register', {
+      method: 'POST',
+      body: { name: 'Rohan Verma', email: 'rohan@campus.edu.in', password: 'password123' },
+    });
+    const tokenC = regC.data.data.token;
+
+    const joinAfterRestore = await api('/groups/join', {
+      method: 'POST',
+      token: tokenC,
+      body: { inviteCode: group.inviteCode },
+    });
+    assert.equal(joinAfterRestore.status, 200);
+
+    // Revoke invite via admin group endpoint -> blocks subsequent joins
+    const revokeViaGroupAdmin = await api(`/admin/groups/${group.id}/invite`, {
+      method: 'PATCH',
+      token: tokenAdmin,
+      body: { inviteRevoked: true, reason: 'Suspicious invite activity' },
+    });
+    assert.equal(revokeViaGroupAdmin.status, 200);
+    assert.equal(revokeViaGroupAdmin.data.data.group.inviteRevoked, true);
+
+    const joinAfterAdminRevoke = await api('/groups/join', {
+      method: 'POST',
+      token: regAdmin.data.data.token,
+      body: { inviteCode: group.inviteCode },
+    });
+    assert.equal(joinAfterAdminRevoke.status, 403);
+
+    // Overview refresh reflects cumulative student & audit event counts after user/group admin actions
+    const overviewFinal = await api('/admin/overview', { token: tokenAdmin });
+    assert.equal(overviewFinal.status, 200);
+    assert.equal(overviewFinal.data.data.metrics.studentCount, 3);
+    assert.equal(overviewFinal.data.data.metrics.auditEventsCount, 7);
+    assert.equal(overviewFinal.data.data.metrics.openReportsCount, 0);
   });
 });

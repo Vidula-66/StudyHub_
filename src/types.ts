@@ -98,6 +98,18 @@ export interface AuditEvent {
   target: string;
   reason: string;
   timestamp: string;
+  createdAt?: string;
+}
+
+export interface AdminGroupSummary {
+  id: string;
+  courseCode: string;
+  name: string;
+  status: 'active' | 'archived';
+  isPrivate: boolean;
+  inviteRevoked: boolean;
+  memberCount: number;
+  createdAt: string;
 }
 
 export interface StudyTarget {

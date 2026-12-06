@@ -32,6 +32,19 @@ export function validateBody(validatorFn) {
   };
 }
 
+/**
+ * Validates `req.query` using a pure validator function returning `{ field, message }[]`.
+ */
+export function validateQuery(validatorFn) {
+  return (req, _res, next) => {
+    const errors = validatorFn(req.query || {});
+    if (errors.length > 0) {
+      return next(validationError(errors[0].message, errors));
+    }
+    return next();
+  };
+}
+
 export function escapeRegExp(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

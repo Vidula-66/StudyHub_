@@ -1,3 +1,4 @@
+import { escapeRegExp } from '../middlewares/validate.js';
 import { User } from '../models/User.js';
 
 export const userRepository = {
@@ -16,6 +17,28 @@ export const userRepository = {
   async findByIds(ids) {
     const docs = await User.find({ _id: { $in: ids } }).exec();
     return docs.map((d) => d.toJSON());
+  },
+
+  async queryUsers({ status, role, q, page = 1, limit = 10 } = {}) {
+    const filter = {};
+    if (status && status !== 'all') {
+      filter.status = status;
+    }
+    if (role && role !== 'all') {
+      filter.role = role;
+    }
+    if (q && q.trim()) {
+      const regex = new RegExp(escapeRegExp(q.trim()), 'i');
+      filter.$or = [{ name: regex }, { email: regex }];
+    }
+
+    const skip = (page - 1) * limit;
+    const [docs, total] = await Promise.all([
+      User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).exec(),
+      User.countDocuments(filter),
+    ]);
+
+    return { items: docs.map((d) => d.toJSON()), total };
   },
 
   async create(data) {

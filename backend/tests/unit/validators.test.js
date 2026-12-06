@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { stripDollarKeys, validateObjectIdParams } from '../../src/middlewares/validate.js';
+import { stripDollarKeys, validateObjectIdParams, validateQuery } from '../../src/middlewares/validate.js';
 import { validateLogin, validateRegister } from '../../src/validators/auth.validator.js';
 import { validateCreateGroup, validateJoinGroup, validateTransferOwnership } from '../../src/validators/group.validator.js';
-import { validateCreateReport, validateModerationAction } from '../../src/validators/moderation.validator.js';
+import {
+  validateCreateReport,
+  validateListAuditEventsQuery,
+  validateListGroupsQuery,
+  validateListReportsQuery,
+  validateListUsersQuery,
+  validateModerationAction,
+  validateUpdateGroupInvite,
+  validateUpdateUserStatus,
+} from '../../src/validators/moderation.validator.js';
 import { validateCreateStudyTarget, validateUpdateStudyTarget } from '../../src/validators/planner.validator.js';
 import { validateCreateLinkResource, validateUpdateResource } from '../../src/validators/resource.validator.js';
 import { validateCreateTask, validateUpdateTask } from '../../src/validators/task.validator.js';
@@ -72,9 +81,44 @@ describe('Validators & Input Middleware', () => {
     );
     assert.equal(validateModerationAction({ action: 'Revoke invite', reason: 'Leaked code' }).length, 0);
     assert.equal(validateModerationAction({ action: 'Delete everything', reason: 'x' }).length, 2);
+
+    assert.equal(
+      validateListReportsQuery({ status: 'open', category: 'broken_link', q: 'RPT-105', page: '2', limit: '25' })
+        .length,
+      0
+    );
+    assert.equal(
+      validateListReportsQuery({ status: 'archived', category: 'spam', page: '0', limit: '200', q: 'x'.repeat(101) })
+        .length,
+      5
+    );
+    assert.equal(validateListAuditEventsQuery({ range: '30d', q: 'ops@studyhub', page: '1', limit: '10' }).length, 0);
+    assert.equal(validateListAuditEventsQuery({ range: '1y', page: 'abc', limit: '-5' }).length, 3);
+
+    assert.equal(
+      validateListUsersQuery({ status: 'pending_deletion', role: 'student', q: 'priya', page: '1', limit: '10' }).length,
+      0
+    );
+    assert.equal(validateListUsersQuery({ status: 'deleted', role: 'superadmin', page: '0' }).length, 3);
+    assert.equal(validateUpdateUserStatus({ status: 'suspended', reason: 'Repeated spam uploads' }).length, 0);
+    assert.equal(validateUpdateUserStatus({ status: 'pending_deletion', reason: 'x' }).length, 2);
+
+    assert.equal(
+      validateListGroupsQuery({ status: 'active', inviteRevoked: 'false', q: 'CS301', page: '1', limit: '10' }).length,
+      0
+    );
+    assert.equal(validateListGroupsQuery({ status: 'deleted', inviteRevoked: 'maybe', page: '0' }).length, 3);
+    assert.equal(validateUpdateGroupInvite({ inviteRevoked: true, reason: 'Leaked invite on public chat' }).length, 0);
+    assert.equal(validateUpdateGroupInvite({ inviteRevoked: 'yes', reason: 'x' }).length, 2);
   });
 
-  it('validates ObjectId params and strips $-prefixed keys', () => {
+  it('validates ObjectId params, query middleware, and strips $-prefixed keys', () => {
+    let queryErr = null;
+    validateQuery(validateListReportsQuery)({ query: { status: 'bogus' } }, {}, (err) => {
+      queryErr = err;
+    });
+    assert.equal(queryErr.statusCode, 422);
+    assert.equal(queryErr.code, 'VALIDATION_ERROR');
     let forwardedErr = null;
     const badReq = { params: { groupId: 'not-an-object-id' } };
     validateObjectIdParams('groupId')(badReq, {}, (err) => {

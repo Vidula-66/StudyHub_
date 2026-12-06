@@ -20,6 +20,7 @@ const moderationReportSchema = new mongoose.Schema(
 );
 
 moderationReportSchema.index({ status: 1, createdAt: -1 });
+moderationReportSchema.index({ category: 1, status: 1, createdAt: -1 });
 applyStandardJsonTransform(moderationReportSchema);
 
 export const ModerationReport = mongoose.model('ModerationReport', moderationReportSchema);

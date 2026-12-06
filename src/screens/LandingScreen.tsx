@@ -18,13 +18,13 @@ import { Modal } from '../components/Modal';
 import { DEFAULT_GROUP_COVER } from '../utils/media';
 
 export const LandingScreen: React.FC = () => {
-  const { signIn, register, switchDemoAccount, navigate } = useApp();
+  const { currentUser, signIn, register, switchDemoAccount, navigate } = useApp();
 
   const [authTab, setAuthTab] = useState<'signin' | 'register'>('signin');
 
   // Sign In state
-  const [signInEmail, setSignInEmail] = useState('aarav.sharma@campus.edu.in');
-  const [signInPassword, setSignInPassword] = useState('password123');
+  const [signInEmail, setSignInEmail] = useState(import.meta.env.DEV ? 'aarav.sharma@campus.edu.in' : '');
+  const [signInPassword, setSignInPassword] = useState(import.meta.env.DEV ? 'password123' : '');
   const [showPassword, setShowPassword] = useState(false);
   const [signInError, setSignInError] = useState('');
 
@@ -324,35 +324,30 @@ export const LandingScreen: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Quick Pilot Account Switcher */}
-                  <div className="pt-2 flex flex-col gap-2">
-                    <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      Quick pilot sign-in:
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => switchDemoAccount('aarav.sharma@campus.edu.in')}
-                        className="px-3 py-1 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high font-label text-label-md transition-colors cursor-pointer"
-                      >
-                        Aarav (Owner)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => switchDemoAccount('priya.nair@campus.edu.in')}
-                        className="px-3 py-1 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high font-label text-label-md transition-colors cursor-pointer"
-                      >
-                        Priya (Peer)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => switchDemoAccount('ops@studyhub.edu.in')}
-                        className="px-3 py-1 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-tertiary dark:text-dark-tertiary hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high font-label text-label-md transition-colors cursor-pointer"
-                      >
-                        Admin (Ops)
-                      </button>
+                  {/* Quick Pilot Account Switcher (Dev only, student accounts only) */}
+                  {import.meta.env.DEV && (
+                    <div className="pt-2 flex flex-col gap-2">
+                      <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Quick pilot sign-in:
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => switchDemoAccount('aarav.sharma@campus.edu.in')}
+                          className="px-3 py-1 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high font-label text-label-md transition-colors cursor-pointer"
+                        >
+                          Aarav (Owner)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => switchDemoAccount('priya.nair@campus.edu.in')}
+                          className="px-3 py-1 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high font-label text-label-md transition-colors cursor-pointer"
+                        >
+                          Priya (Peer)
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </form>
               ) : (
                 <form onSubmit={handleRegisterSubmit} noValidate className="flex flex-col gap-gutter-md">
@@ -460,13 +455,15 @@ export const LandingScreen: React.FC = () => {
         <div className="max-w-7xl mx-auto px-page-margin flex flex-wrap items-center justify-between gap-gutter-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
           <span className="font-body text-body-sm">Collaborative Study Hub · MERN Academic Pilot</span>
           <div className="flex items-center gap-gutter-md">
-            <button
-              type="button"
-              onClick={() => navigate({ name: 'admin' })}
-              className="font-body text-body-sm hover:text-light-primary dark:hover:text-dark-primary cursor-pointer"
-            >
-              Admin Console
-            </button>
+            {currentUser?.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'admin' })}
+                className="font-body text-body-sm hover:text-light-primary dark:hover:text-dark-primary cursor-pointer"
+              >
+                Admin Console
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setGuidelinesOpen(true)}
